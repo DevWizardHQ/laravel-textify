@@ -6,11 +6,13 @@ on:
       - '**'
     paths:
       - '**.php'
+      - 'composer.json'
       - 'phpstan.neon.dist'
       - '.github/workflows/phpstan.yml'
   pull_request:
     paths:
       - '**.php'
+      - 'composer.json'
       - 'phpstan.neon.dist'
       - '.github/workflows/phpstan.yml'
 
