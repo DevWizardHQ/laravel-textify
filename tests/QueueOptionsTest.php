@@ -97,6 +97,37 @@ it('does nothing more after a successful send', function () {
     $job->assertNotFailed();
 });
 
+it('uses the configured fallback once when a queued SMS cannot connect', function () {
+    config()->set('textify.fallback', 'backup');
+    $primary = Mockery::mock(TextifyManager::class);
+    $backup = Mockery::mock(TextifyManager::class);
+    Textify::shouldReceive('via')->once()->with('primary')->andReturn($primary);
+    Textify::shouldReceive('via')->once()->with('backup')->andReturn($backup);
+    $primary->shouldReceive('send')->once()->with('01712345678', 'Hello', null)
+        ->andReturn(TextifyResponse::failed(errorMessage: 'Could not connect', errorCode: TextifyResponse::ERROR_CONNECTION_FAILED));
+    $backup->shouldReceive('send')->once()->with('01712345678', 'Hello', null)
+        ->andReturn(TextifyResponse::success(messageId: 'backup-1'));
+
+    $job = (new SendTextifyJob(queuedMessage(), 'primary'))->withFakeQueueInteractions();
+    $job->handle();
+
+    $job->assertNotFailed()->assertNotReleased();
+});
+
+it('does not use the fallback for a timeout or an invalid recipient', function (string $errorCode) {
+    config()->set('textify.fallback', 'backup');
+    Textify::shouldReceive('via')->never();
+
+    handleQueuedFailure($errorCode)->assertFailed();
+})->with([TextifyResponse::ERROR_TIMEOUT, TextifyResponse::ERROR_INVALID_PHONE_NUMBER]);
+
+it('keeps the original retry when the configured fallback is the same as the primary', function () {
+    config()->set(['textify.default' => 'primary', 'textify.fallback' => 'primary']);
+    Textify::shouldReceive('via')->never();
+
+    expect(fn () => handleQueuedFailure(TextifyResponse::ERROR_CONNECTION_FAILED))->toThrow(TextifyException::class);
+});
+
 it('spaces bulk queued messages by the cooldown and honours the queue name override', function () {
     Queue::fake();
     config()->set('textify.queue.delay', 5);
