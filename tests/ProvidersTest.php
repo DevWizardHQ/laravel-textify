@@ -235,6 +235,22 @@ it('can send SMS with Alpha SMS provider', function () {
     expect($response->getMessageId())->toBe('12345');
 });
 
+it('verifies REVE SMS HTTPS certificates by default and honors an explicit override', function (array $options, bool $expected) {
+    $provider = new class(['apikey' => 'test', 'secretkey' => 'test', 'client_id' => 'test'] + $options) extends ReveSmsProvider
+    {
+        public function verifiesTls(): bool
+        {
+            return $this->client->getConfig('verify');
+        }
+    };
+
+    expect($provider->verifiesTls())->toBe($expected);
+})->with([
+    'default' => [[], true],
+    'enabled' => [['verify_ssl' => true], true],
+    'disabled' => [['verify_ssl' => false], false],
+]);
+
 it('can send SMS with REVE SMS provider', function () {
     $mockResponse = new Response(200, [], json_encode([
         'Status' => '0',
