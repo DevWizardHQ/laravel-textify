@@ -50,6 +50,14 @@ class SendTextifyJob implements ShouldQueue
             ? Textify::via($this->provider)->send($this->message->to, $this->message->message, $this->message->from)
             : Textify::send($this->message->to, $this->message->message, $this->message->from);
 
+        $fallback = config('textify.fallback');
+        $primary = $this->provider === 'default' ? config('textify.default') : $this->provider;
+
+        if ($response instanceof TextifyResponse && $response->getErrorCode() === TextifyResponse::ERROR_CONNECTION_FAILED
+            && is_string($fallback) && $fallback !== '' && $fallback !== $primary && $fallback !== 'default') {
+            $response = Textify::via($fallback)->send($this->message->to, $this->message->message, $this->message->from);
+        }
+
         if (! $response instanceof TextifyResponse || ! $response->isFailed()) {
             return;
         }

@@ -695,6 +695,8 @@ Failed sends are sorted by whether the SMS may already have gone out, and each k
 
 The fallback provider follows the same rule: it is used on `CONNECTION_FAILED`, `SERVER_ERROR` and `PROVIDER_ERROR`, but not on `TIMEOUT` unless `TEXTIFY_FALLBACK_ON_TIMEOUT=true`.
 
+Queued jobs use `TEXTIFY_FALLBACK_PROVIDER` only on `CONNECTION_FAILED`. If the fallback fails, the job applies its normal retry rules to that result.
+
 Keep `TEXTIFY_QUEUE_TIMEOUT` above the provider's `timeout` + `connect_timeout`, or the worker kills the job mid-request and the result is unknown.
 
 ### Event Handling
