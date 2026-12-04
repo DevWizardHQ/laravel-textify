@@ -20,7 +20,7 @@ function getClientConfig($provider): array
     return $method->invoke($provider);
 }
 
-it('defaults SSL verification to false for all providers', function () {
+it('uses each provider’s default SSL verification setting', function () {
 
     // Test ReveSmsProvider
     $reveProvider = new ReveSmsProvider([
@@ -29,7 +29,7 @@ it('defaults SSL verification to false for all providers', function () {
         'client_id' => 'test_client',
     ]);
     $reveConfig = getClientConfig($reveProvider);
-    expect($reveConfig['verify'])->toBeFalse();
+    expect($reveConfig['verify'])->toBeTrue();
 
     // Test AlphaSmsProvider
     $alphaProvider = new AlphaSmsProvider([
@@ -63,18 +63,18 @@ it('defaults SSL verification to false for all providers', function () {
     expect($mimConfig['verify'])->toBeFalse();
 });
 
-it('allows SSL verification to be explicitly enabled', function () {
-    // Test that explicit verify_ssl=true works
+it('honors an explicit REVE SSL verification setting', function (bool $verify) {
     $reveProvider = new ReveSmsProvider([
         'apikey' => 'test_key',
         'secretkey' => 'test_secret',
         'client_id' => 'test_client',
-        'verify_ssl' => true,
+        'verify_ssl' => $verify,
     ]);
     $reveConfig = getClientConfig($reveProvider);
-    expect($reveConfig['verify'])->toBeTrue();
+    expect($reveConfig['verify'])->toBe($verify);
+})->with([true, false]);
 
-    // Test that explicit verify_ssl=false works
+it('allows SSL verification to be explicitly disabled for Alpha SMS', function () {
     $alphaProvider = new AlphaSmsProvider([
         'api_key' => 'test_key',
         'verify_ssl' => false,

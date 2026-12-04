@@ -127,7 +127,7 @@ return [
             'balance_uri' => env('REVESMS_BALANCE_URI', 'http://apismpp.revesms.com'),
             'timeout' => env('REVESMS_TIMEOUT', 30),
             'connect_timeout' => env('REVESMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('REVESMS_VERIFY_SSL', false),
+            'verify_ssl' => env('REVESMS_VERIFY_SSL', true),
         ],
 
         'sasbulksms' => [

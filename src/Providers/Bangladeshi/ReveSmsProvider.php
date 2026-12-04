@@ -21,9 +21,9 @@ class ReveSmsProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'http://apismpp.revesms.com',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
+            'verify' => $this->config['verify_ssl'] ?? true,
         ];
     }
 
@@ -143,9 +143,8 @@ class ReveSmsProvider extends BaseProvider
 
             // Create a separate client for balance API if needed
             $balanceClient = new Client([
+                ...$this->getClientConfig(),
                 'base_uri' => $balanceUri,
-                'timeout' => $this->config['timeout'] ?? 30,
-                'verify' => $this->config['verify_ssl'] ?? false,
             ]);
 
             $response = $balanceClient->get('/sms/smsConfiguration/smsClientBalance.jsp', [

@@ -564,6 +564,8 @@ $cost = $response->getCost();
 
 #### REVE SMS
 
+Set `REVESMS_VERIFY_SSL=true` to verify the HTTPS certificate on send, delivery status, and balance requests. Verification defaults to `true`. Setting it to `false` keeps HTTPS encryption but allows untrusted certificates. Legacy HTTP endpoints do not use TLS.
+
 ```php
 // Premium SMS service
 Textify::via('revesms')
