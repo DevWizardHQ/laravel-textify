@@ -5,6 +5,19 @@ All notable changes to `laravel-textify` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.9.0 - 2026-12-04
+
+### Changed
+
+- Queued SMS attempts use the configured fallback provider if the primary provider cannot connect. Timeouts and invalid recipients retain their existing handling. (#37)
+- REVE SMS verifies HTTPS certificates by default for sending, status checks and balance requests. Set `REVESMS_VERIFY_SSL=false` to override certificate verification for this provider. (#38)
+
+### Maintenance
+
+- Updated Composer dependency minimum versions while retaining PHP 8.3 and Laravel 12 and 13 support. (#39)
+
+**Full changelog** https://github.com/DevWizardHQ/laravel-textify/compare/v1.8.0...v1.9.0
+
 ## v1.8.0 - 2026-11-01
 
 ### Added
@@ -220,6 +233,7 @@ DHOROLA_CONNECT_TIMEOUT=15
 # Or for any other provider
 BULKSMSBD_CONNECT_TIMEOUT=8
 MIMSMS_CONNECT_TIMEOUT=12
+
 
 
 
