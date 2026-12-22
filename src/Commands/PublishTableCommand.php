@@ -4,57 +4,49 @@ declare(strict_types=1);
 
 namespace DevWizard\Textify\Commands;
 
+use DevWizard\Textify\Commands\Concerns\WritesToTerminalOrLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
+use function Laravel\Prompts\confirm;
+use function Laravel\Prompts\note;
+
 class PublishTableCommand extends Command
 {
+    use WritesToTerminalOrLog;
+
     protected $signature = 'textify:table';
 
     protected $description = 'Publish the Textify SMS logs database migration';
 
     public function handle(): int
     {
-        $this->components->info('Publishing Textify migration...');
-
         $stubPath = __DIR__.'/../../database/migrations/create_textify_table.php.stub';
-        $migrationPath = database_path('migrations');
 
         if (! File::exists($stubPath)) {
-            $this->components->error('Migration stub not found.');
+            $this->failure('Migration stub not found.');
 
             return self::FAILURE;
         }
 
-        // Generate migration filename with timestamp
-        $timestamp = date('Y_m_d_His');
-        $filename = "{$timestamp}_create_textify_activities_table.php";
-        $destinationPath = "{$migrationPath}/{$filename}";
+        $existing = File::glob(database_path('migrations/*_create_textify_activities_table.php'));
 
-        // Check if migration already exists
-        $existingMigrations = File::glob("{$migrationPath}/*_create_textify_activities_table.php");
-        if (! empty($existingMigrations)) {
-            $this->components->warn('Migration already exists: '.basename($existingMigrations[0]));
+        if ($existing !== []) {
+            $this->caution('Migration already exists: '.basename($existing[0]));
 
-            if (! $this->confirm('Do you want to create a new migration anyway?')) {
-                $this->components->info('Migration publishing cancelled.');
+            if (! confirm('Do you want to create a new migration anyway?', default: false, hint: 'Two migrations for the same table fail when you migrate.')) {
+                $this->success('Migration publishing cancelled.');
 
                 return self::SUCCESS;
             }
         }
 
-        // Copy and rename the migration
-        $migrationContent = File::get($stubPath);
-        File::put($destinationPath, $migrationContent);
+        $filename = date('Y_m_d_His').'_create_textify_activities_table.php';
+        File::copy($stubPath, database_path("migrations/{$filename}"));
 
-        $this->components->info("Migration published: {$filename}");
-        $this->line('');
-        $this->components->info('Next steps:');
-        $this->line('1. Run: <fg=yellow>php artisan migrate</fg=yellow>');
-        $this->line('2. Update your .env file:');
-        $this->line('   <fg=yellow>TEXTIFY_ACTIVITY_TRACKER=database</fg=yellow>');
-        $this->line('');
-        $this->components->info('You can now track SMS activities in the textify_activities table!');
+        $this->success("Migration published: {$filename}");
+        $steps = "Next steps:\n  1. Run php artisan migrate\n  2. Set TEXTIFY_ACTIVITY_TRACKING_ENABLED=true in .env";
+        $this->inTerminal() ? note($steps) : $this->line($steps);
 
         return self::SUCCESS;
     }

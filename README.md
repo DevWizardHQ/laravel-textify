@@ -1316,6 +1316,9 @@ use Illuminate\Support\Facades\Schedule;
 Schedule::command('textify:prune')->daily()->withoutOverlapping();
 ```
 
+In a terminal the command first shows what matches by provider and status, then a progress bar while it deletes. In the
+scheduler, or when the output goes to a file, it prints one plain line.
+
 If you published `config/textify.php` before v1.10, add the key yourself. Without it the command deletes nothing unless you
 pass `--days`:
 

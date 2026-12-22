@@ -4,13 +4,20 @@ declare(strict_types=1);
 
 namespace DevWizard\Textify\Commands;
 
+use DevWizard\Textify\Commands\Concerns\WritesToTerminalOrLog;
 use DevWizard\Textify\Models\TextifyActivity;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
+use Laravel\Prompts\Progress;
+
+use function Laravel\Prompts\confirm;
+use function Laravel\Prompts\progress;
 
 class PruneActivitiesCommand extends Command
 {
+    use WritesToTerminalOrLog;
+
     private const MAX_DAYS = 36500;
 
     private const MAX_CHUNK = 10000;
@@ -35,28 +42,56 @@ class PruneActivitiesCommand extends Command
         $error = $this->optionError($days, $chunk);
 
         if ($error !== null) {
-            $this->components->error($error);
+            $this->failure($error);
 
             return self::FAILURE;
         }
 
         $query = $this->matching($this->option('all') ? null : $days);
+        $asksFirst = $this->option('all') && ! $this->option('force');
+        $total = $this->option('dry-run') || $asksFirst || $this->inTerminal() ? $this->showMatches($query) : null;
 
-        if ($this->option('dry-run')) {
-            $this->components->info(number_format($query->count()).' SMS activities would be deleted.');
+        if ($total === 0) {
+            $this->success('0 SMS activities match. Nothing to delete.');
 
             return self::SUCCESS;
         }
 
-        if ($this->option('all') && ! $this->option('force') && ! $this->confirm('Delete '.number_format($query->count()).' SMS activities of any age?')) {
-            $this->components->warn('Nothing was deleted.');
+        if ($this->option('dry-run')) {
+            $this->success(number_format((int) $total).' SMS activities would be deleted.');
+
+            return self::SUCCESS;
+        }
+
+        if ($asksFirst && ! confirm('Delete '.number_format((int) $total).' SMS activities of any age?', default: false, hint: 'Deleted activities cannot be restored.')) {
+            $this->caution('Nothing was deleted.');
 
             return self::FAILURE;
         }
 
-        $this->components->info(number_format($this->delete($query, (int) $chunk)).' SMS activities deleted.');
+        $progress = $this->inTerminal() ? progress('Deleting SMS activities', (int) $total) : null;
+
+        $this->success(number_format($this->delete($query, (int) $chunk, $progress)).' SMS activities deleted.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * @param  Builder<TextifyActivity>  $query
+     */
+    private function showMatches(Builder $query): int
+    {
+        $groups = $query->clone()->toBase()
+            ->selectRaw('provider, status, count(*) as total')
+            ->groupBy('provider', 'status')
+            ->orderByDesc('total')
+            ->get();
+
+        if ($groups->isNotEmpty()) {
+            $this->rows(['Provider', 'Status', 'Activities'], $groups->map(fn (object $group): array => [(string) $group->provider, (string) $group->status, number_format((int) $group->total)])->all());
+        }
+
+        return (int) $groups->sum('total');
     }
 
     private function optionError(?int $days, ?int $chunk): ?string
@@ -100,17 +135,23 @@ class PruneActivitiesCommand extends Command
 
     /**
      * @param  Builder<TextifyActivity>  $query
+     * @param  Progress<int>|null  $progress
      */
-    private function delete(Builder $query, int $chunk): int
+    private function delete(Builder $query, int $chunk, ?Progress $progress): int
     {
         $afterId = 0;
         $deleted = 0;
+        $progress?->start();
 
         do {
             $ids = $query->clone()->where('id', '>', $afterId)->orderBy('id')->limit($chunk)->pluck('id');
-            $deleted += $ids->isEmpty() ? 0 : $query->clone()->whereIn('id', $ids)->delete();
+            $batch = $ids->isEmpty() ? 0 : $query->clone()->whereIn('id', $ids)->delete();
+            $deleted += $batch;
+            $progress?->advance($batch);
             $afterId = (int) $ids->last();
         } while ($ids->count() === $chunk);
+
+        $progress?->finish();
 
         return $deleted;
     }

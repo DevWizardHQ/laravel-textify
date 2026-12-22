@@ -488,6 +488,7 @@ SendPromotionalSms::dispatch('Flash sale! 50% off everything today.', $phones);
 ## Artisan Commands
 
 ```bash
+php artisan textify:test                                     # Asks for the number and the provider
 php artisan textify:test --to=01712345678 --message="Test"  # Send test SMS
 php artisan textify:test --driver=twilio                     # Test specific provider
 php artisan textify:table                                    # Publish activity migration

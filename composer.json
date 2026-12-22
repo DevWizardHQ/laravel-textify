@@ -50,6 +50,7 @@
         "illuminate/events": "^12.0||^13.0",
         "illuminate/queue": "^12.0||^13.0",
         "illuminate/support": "^12.0||^13.0",
+        "laravel/prompts": "^0.3.25",
         "spatie/laravel-package-tools": "^1.93.3"
     },
     "require-dev": {
