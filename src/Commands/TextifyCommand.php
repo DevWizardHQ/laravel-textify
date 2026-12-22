@@ -8,7 +8,6 @@ use DevWizard\Textify\Commands\Concerns\WritesToTerminalOrLog;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Facades\Textify;
 use Illuminate\Console\Command;
-use Laravel\Prompts\Exceptions\NonInteractiveValidationException;
 
 use function Laravel\Prompts\select;
 use function Laravel\Prompts\spin;
@@ -31,9 +30,9 @@ class TextifyCommand extends Command
         $to = $this->option('to');
 
         if (! $to) {
-            try {
-                $to = text('Which phone number should get the test SMS?', placeholder: '01712345678', required: 'Phone number is required.');
-            } catch (NonInteractiveValidationException) {
+            $to = $this->askForNumber();
+
+            if (blank($to)) {
                 $this->failure('Phone number is required. Pass it with --to.');
 
                 return self::FAILURE;
@@ -57,9 +56,20 @@ class TextifyCommand extends Command
         return self::SUCCESS;
     }
 
+    private function askForNumber(): ?string
+    {
+        $question = 'Which phone number should get the test SMS?';
+
+        return $this->canPrompt() ? text($question, placeholder: '01712345678', required: 'Phone number is required.') : $this->ask($question);
+    }
+
     private function askForDriver(): string
     {
-        return (string) select('Which provider should send it?', array_keys(config('textify.providers')), default: config('textify.default'), scroll: 10);
+        $question = 'Which provider should send it?';
+        $drivers = array_keys(config('textify.providers'));
+        $default = in_array(config('textify.default'), $drivers, true) ? config('textify.default') : null;
+
+        return (string) ($this->canPrompt() ? select($question, $drivers, default: $default, scroll: 10) : $this->choice($question, $drivers, $default));
     }
 
     /**

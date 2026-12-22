@@ -11,7 +11,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Schema;
 use Laravel\Prompts\Progress;
 
-use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\progress;
 
 class PruneActivitiesCommand extends Command
@@ -63,7 +62,7 @@ class PruneActivitiesCommand extends Command
             return self::SUCCESS;
         }
 
-        if ($asksFirst && ! confirm('Delete '.number_format((int) $total).' SMS activities of any age?', default: false, hint: 'Deleted activities cannot be restored.')) {
+        if ($asksFirst && ! $this->agrees('Delete '.number_format((int) $total).' SMS activities of any age?', 'Deleted activities cannot be restored.')) {
             $this->caution('Nothing was deleted.');
 
             return self::FAILURE;

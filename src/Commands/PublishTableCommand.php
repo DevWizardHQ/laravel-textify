@@ -8,7 +8,6 @@ use DevWizard\Textify\Commands\Concerns\WritesToTerminalOrLog;
 use Illuminate\Console\Command;
 use Illuminate\Support\Facades\File;
 
-use function Laravel\Prompts\confirm;
 use function Laravel\Prompts\note;
 
 class PublishTableCommand extends Command
@@ -34,7 +33,7 @@ class PublishTableCommand extends Command
         if ($existing !== []) {
             $this->caution('Migration already exists: '.basename($existing[0]));
 
-            if (! confirm('Do you want to create a new migration anyway?', default: false, hint: 'Two migrations for the same table fail when you migrate.')) {
+            if (! $this->agrees('Do you want to create a new migration anyway?', 'Two migrations for the same table fail when you migrate.')) {
                 $this->success('Migration publishing cancelled.');
 
                 return self::SUCCESS;
