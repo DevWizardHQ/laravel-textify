@@ -5,6 +5,18 @@ All notable changes to `laravel-textify` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.10.0 - 2026-12-22
+
+### Added
+
+- `textify:prune` deletes old rows from `textify_activities`. The age comes from the new `textify.activity_tracking.retention_days` (90 by default, `TEXTIFY_ACTIVITY_RETENTION_DAYS`) or from `--days`. Filters: `--failed`, `--successful`, `--status=*`, `--provider=*`. `--all` deletes any age after a confirmation, `--dry-run` only counts. Nothing is deleted until you run or schedule the command. (#40)
+
+### Upgrading
+
+- If you published `config/textify.php` before, add `'retention_days' => env('TEXTIFY_ACTIVITY_RETENTION_DAYS', 90)` to `activity_tracking`. Without it, `textify:prune` deletes nothing unless you pass `--days`.
+
+**Full changelog** https://github.com/DevWizardHQ/laravel-textify/compare/v1.9.0...v1.10.0
+
 ## v1.9.0 - 2026-12-04
 
 ### Changed
@@ -71,9 +83,9 @@ Maintenance release. No user-facing behaviour changes.
 
 ### What's Changed
 
-* build(deps): Bump dependabot/fetch-metadata from 3.0.0 to 3.1.0 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/23
-* build(deps): Update guzzlehttp/guzzle requirement from ^7.0 to ^8.2 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/27
-* build(deps): Bump actions/checkout from 6 to 7 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/24
+* build(deps): Bump dependabot/fetch-metadata from 3.0.0 to 3.1.0 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/23
+* build(deps): Update guzzlehttp/guzzle requirement from ^7.0 to ^8.2 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/27
+* build(deps): Bump actions/checkout from 6 to 7 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/24
 * chore(deps): allow guzzlehttp/guzzle ^8.0 by @iqbalhasandev in https://github.com/DevWizardHQ/laravel-textify/pull/28
 
 **Full Changelog**: https://github.com/DevWizardHQ/laravel-textify/compare/v1.6.1...v1.6.2
@@ -93,8 +105,8 @@ Maintenance release. No user-facing behaviour changes.
 ### What's Changed
 
 * Add Laravel 13 support by @iqbalhasandev in https://github.com/DevWizardHQ/laravel-textify/pull/19
-* build(deps): Bump dependabot/fetch-metadata from 2.5.0 to 3.0.0 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/18
-* build(deps): Bump ramsey/composer-install from 3 to 4 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/17
+* build(deps): Bump dependabot/fetch-metadata from 2.5.0 to 3.0.0 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/18
+* build(deps): Bump ramsey/composer-install from 3 to 4 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/17
 
 **Full Changelog**: https://github.com/DevWizardHQ/laravel-textify/compare/v1.5.1...v1.6.0
 
@@ -110,7 +122,7 @@ Maintenance release. No user-facing behaviour changes.
 
 ### What's Changed
 
-* build(deps): Bump dependabot/fetch-metadata from 2.4.0 to 2.5.0 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/14
+* build(deps): Bump dependabot/fetch-metadata from 2.4.0 to 2.5.0 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/14
 * feat: add support for SMS sending with Textify skill documentation by @iqbalhasandev in https://github.com/DevWizardHQ/laravel-textify/pull/15
 
 **Full Changelog**: https://github.com/DevWizardHQ/laravel-textify/compare/v1.4.1...v1.5.0
@@ -120,7 +132,7 @@ Maintenance release. No user-facing behaviour changes.
 ### What's Changed
 
 * chore(deps): configure local laravel-textify package for development and fix method chaining by @iqbalhasandev in https://github.com/DevWizardHQ/laravel-textify/pull/12
-* build(deps): Bump actions/checkout from 5 to 6 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/9
+* build(deps): Bump actions/checkout from 5 to 6 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/9
 * fix(bulk-sms): assign textify instance after setting sender to maintain method chain by @iqbalhasandev in https://github.com/DevWizardHQ/laravel-textify/pull/13
 
 **Full Changelog**: https://github.com/DevWizardHQ/laravel-textify/compare/v1.4.0...v1.4.1
@@ -137,7 +149,7 @@ Maintenance release. No user-facing behaviour changes.
 
 ### What's Changed
 
-* build(deps): Bump stefanzweifel/git-auto-commit-action from 6 to 7 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/7
+* build(deps): Bump stefanzweifel/git-auto-commit-action from 6 to 7 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/7
 
 **Full Changelog**: https://github.com/DevWizardHQ/laravel-textify/compare/v1.3.0...v1.3.1
 
@@ -254,7 +266,7 @@ MIMSMS_CONNECT_TIMEOUT=12
 
 ### What's Changed
 
-* build(deps): Bump actions/checkout from 4 to 5 by @dependabot[bot] in https://github.com/DevWizardHQ/laravel-textify/pull/2
+* build(deps): Bump actions/checkout from 4 to 5 by @dependabot\[bot\] in https://github.com/DevWizardHQ/laravel-textify/pull/2
 * fix: set SSL verification to false by default to prevent connection timeouts (#3) by @iqbalhasandev in https://github.com/DevWizardHQ/laravel-textify/pull/4
 
 ### New Contributors
@@ -369,7 +381,7 @@ This commit introduces complete Laravel notification system integration, allowin
 
 **Full Changelog**: https://github.com/DevWizardHQ/laravel-textify/compare/v1.0.0...v1.0.1
 
-## [1.0.1] - 2025-08-03
+## \[1.0.1\] - 2025-08-03
 
 ### 🐛 Bug Fixes
 
@@ -393,7 +405,7 @@ This commit introduces complete Laravel notification system integration, allowin
 - **Updated README**: Fixed activity tracking default value documentation
 - **Enhanced Event Documentation**: Added documentation for new `TextifyJobFailed` event
 
-## [1.0.0] - 2025-08-03
+## \[1.0.0\] - 2025-08-03
 
 ### 🎉 Initial Release
 
