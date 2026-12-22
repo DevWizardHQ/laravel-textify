@@ -1303,7 +1303,7 @@ php artisan textify:prune --all                          # any age, asks first; 
 | `--all` | Any age. Cannot be combined with `--days` |
 | `--failed` / `--successful` | Only one outcome. `--failed` includes rows stuck in `sending` |
 | `--status=` / `--provider=` | Only these values. Repeat the option for more than one |
-| `--chunk=` | Rows deleted per query, 1000 by default |
+| `--chunk=` | Rows deleted per query, 1000 by default and 10000 at most |
 | `--dry-run` | Counts the rows and deletes nothing |
 | `--force` | Skips the confirmation of `--all` |
 
@@ -1314,6 +1314,16 @@ Filters combine, so `--failed --provider=twilio` deletes only failed Twilio rows
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('textify:prune')->daily()->withoutOverlapping();
+```
+
+If you published `config/textify.php` before v1.10, add the key yourself. Without it the command deletes nothing unless you
+pass `--days`:
+
+```php
+'activity_tracking' => [
+    // ...
+    'retention_days' => env('TEXTIFY_ACTIVITY_RETENTION_DAYS', 90),
+],
 ```
 
 The command works on the `database` driver only; it does not touch the log file of the `file` driver.

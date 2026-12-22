@@ -2,6 +2,7 @@
 
 use DevWizard\Textify\Models\TextifyActivity;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 beforeEach(function () {
@@ -33,14 +34,15 @@ it('deletes activities older than the configured retention', function () {
     expect(TextifyActivity::pluck('id')->all())->toBe([$recent->id]);
 });
 
-it('keeps 90 days when a published config has no retention key', function () {
+it('deletes nothing when a published config has no retention key', function () {
     config()->set('textify.activity_tracking', ['enabled' => true, 'driver' => 'database']);
-    activity(91);
-    $recent = activity(89);
+    activity(1000);
 
-    $this->artisan('textify:prune')->assertSuccessful();
+    $this->artisan('textify:prune')->expectsOutputToContain('retention_days')->assertFailed();
+    expect(TextifyActivity::count())->toBe(1);
 
-    expect(TextifyActivity::pluck('id')->all())->toBe([$recent->id]);
+    $this->artisan('textify:prune', ['--days' => 90])->assertSuccessful();
+    expect(TextifyActivity::count())->toBe(0);
 });
 
 it('lets --days override the config', function () {
@@ -58,6 +60,8 @@ it('limits the prune with filters', function (array $options, array $deleted) {
     activity(100, ['message_id' => 'sent-twilio', 'provider' => 'twilio']);
     activity(100, ['message_id' => 'failed-twilio', 'provider' => 'twilio', 'status' => 'failed', 'success' => false]);
     activity(100, ['message_id' => 'stuck-reve', 'status' => 'sending', 'success' => false]);
+    activity(1, ['message_id' => 'recent-sent']);
+    activity(1, ['message_id' => 'recent-failed', 'provider' => 'twilio', 'status' => 'failed', 'success' => false]);
     $before = TextifyActivity::orderBy('id')->pluck('message_id');
 
     $this->artisan('textify:prune', $options)->assertSuccessful();
@@ -68,6 +72,7 @@ it('limits the prune with filters', function (array $options, array $deleted) {
     'successful' => [['--successful' => true], ['sent-reve', 'sent-twilio']],
     'provider' => [['--provider' => ['twilio']], ['sent-twilio', 'failed-twilio']],
     'status' => [['--status' => ['sending', 'failed']], ['failed-reve', 'failed-twilio', 'stuck-reve']],
+    'one status as text' => [['--status' => 'sending'], ['stuck-reve']],
     'combined' => [['--failed' => true, '--provider' => ['twilio']], ['failed-twilio']],
 ]);
 
@@ -123,6 +128,10 @@ it('deletes nothing when an option is invalid', function (array $options) {
 
     expect(TextifyActivity::count())->toBe(1);
 })->with([
+    'huge days' => [['--days' => '9999999999999999']],
+    'huge chunk' => [['--chunk' => '10001']],
+    'empty days with all' => [['--days' => null, '--all' => true, '--force' => true]],
+    'empty days' => [['--days' => null]],
     'zero days' => [['--days' => '0']],
     'negative days' => [['--days' => '-5']],
     'text days' => [['--days' => 'abc']],
@@ -144,4 +153,19 @@ it('fails clearly when the table is missing', function () {
     Schema::drop('textify_activities');
 
     $this->artisan('textify:prune')->expectsOutputToContain('textify_activities')->assertFailed();
+});
+
+it('keeps a row that stops matching the filters before the delete', function () {
+    $stuck = activity(100, ['status' => 'sending', 'success' => false]);
+    $changed = false;
+    DB::listen(function ($query) use ($stuck, &$changed) {
+        if (! $changed && str_starts_with($query->sql, 'select "id"')) {
+            $changed = true;
+            DB::table('textify_activities')->where('id', $stuck->id)->update(['status' => 'sent', 'success' => true]);
+        }
+    });
+
+    $this->artisan('textify:prune', ['--failed' => true])->assertSuccessful();
+
+    expect($changed)->toBeTrue()->and(TextifyActivity::count())->toBe(1);
 });
