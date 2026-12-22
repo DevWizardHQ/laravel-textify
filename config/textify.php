@@ -185,11 +185,15 @@ return [
     | - file: Store activities in JSON format in storage/logs/textify-activities.log
     | - null: Disable activity tracking
     |
+    | "retention_days" is the age, in days, after which "textify:prune" deletes
+    | rows from the database. Nothing is deleted until you run or schedule it.
+    |
     */
 
     'activity_tracking' => [
         'enabled' => env('TEXTIFY_ACTIVITY_TRACKING_ENABLED', false),
         'driver' => env('TEXTIFY_ACTIVITY_DRIVER', 'database'),
+        'retention_days' => env('TEXTIFY_ACTIVITY_RETENTION_DAYS', 90),
     ],
 
     /*

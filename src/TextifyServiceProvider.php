@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DevWizard\Textify;
 
 use DevWizard\Textify\Channels\TextifyChannel;
+use DevWizard\Textify\Commands\PruneActivitiesCommand;
 use DevWizard\Textify\Commands\PublishTableCommand;
 use DevWizard\Textify\Commands\TextifyCommand;
 use DevWizard\Textify\Contracts\TextifyManagerInterface;
@@ -38,6 +39,7 @@ class TextifyServiceProvider extends PackageServiceProvider
             ->hasCommands([
                 TextifyCommand::class,
                 PublishTableCommand::class,
+                PruneActivitiesCommand::class,
             ]);
     }
 
