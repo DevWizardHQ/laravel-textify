@@ -211,6 +211,7 @@ NEXMO_VERIFY_SSL=true
 # Activity Tracking
 TEXTIFY_ACTIVITY_TRACKING_ENABLED=true
 TEXTIFY_ACTIVITY_DRIVER=database
+TEXTIFY_ACTIVITY_RETENTION_DAYS=90 # used by textify:prune
 
 # Logging Configuration
 TEXTIFY_LOGGING_ENABLED=true
@@ -1282,6 +1283,40 @@ $reveSms = TextifyActivity::where('provider', 'revesms')->get();
 // Filter by date range
 $todaySms = TextifyActivity::whereDate('created_at', today())->get();
 ```
+
+#### Pruning old activities
+
+`textify:prune` deletes old rows from `textify_activities`. Nothing is deleted until you run or schedule it.
+
+```bash
+php artisan textify:prune                                # older than retention_days (90 by default)
+php artisan textify:prune --days=45                      # older than 45 days
+php artisan textify:prune --failed --days=7              # only SMS that were not sent successfully
+php artisan textify:prune --provider=twilio --status=sent
+php artisan textify:prune --dry-run                      # count only
+php artisan textify:prune --all                          # any age, asks first; --force skips the question
+```
+
+| Option | Effect |
+| --- | --- |
+| `--days=` | Age in days. Overrides `textify.activity_tracking.retention_days` |
+| `--all` | Any age. Cannot be combined with `--days` |
+| `--failed` / `--successful` | Only one outcome. `--failed` includes rows stuck in `sending` |
+| `--status=` / `--provider=` | Only these values. Repeat the option for more than one |
+| `--chunk=` | Rows deleted per query, 1000 by default |
+| `--dry-run` | Counts the rows and deletes nothing |
+| `--force` | Skips the confirmation of `--all` |
+
+Filters combine, so `--failed --provider=twilio` deletes only failed Twilio rows. Set the default age with
+`TEXTIFY_ACTIVITY_RETENTION_DAYS`, and schedule the command in `routes/console.php`:
+
+```php
+use Illuminate\Support\Facades\Schedule;
+
+Schedule::command('textify:prune')->daily()->withoutOverlapping();
+```
+
+The command works on the `database` driver only; it does not touch the log file of the `file` driver.
 
 ### Event-Driven Architecture
 
