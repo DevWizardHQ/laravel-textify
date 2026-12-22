@@ -5,6 +5,28 @@ All notable changes to `laravel-textify` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v1.11.0 - 2026-12-22
+
+### Added
+
+- Every command now uses [Laravel Prompts](https://laravel.com/docs/prompts). (#41)
+  - `textify:prune` shows what matches by provider and status, and a progress bar while it deletes.
+  - `textify:test` asks for the number and the provider when `--to` is missing, and shows the result in a table.
+  - `textify:table` has a clearer confirmation and next steps.
+  
+- In the scheduler, a log file or a pipe the output stays plain text.
+
+### Fixed
+
+- `textify:table` named an env key that does not exist. It now says `TEXTIFY_ACTIVITY_TRACKING_ENABLED=true`.
+
+### Changed
+
+- `textify:prune --all` succeeds without asking when there is nothing to delete.
+- `laravel/prompts` is a direct requirement. Laravel 12 and 13 already install it.
+
+**Full changelog** https://github.com/DevWizardHQ/laravel-textify/compare/v1.10.0...v1.11.0
+
 ## v1.10.0 - 2026-12-22
 
 ### Added
