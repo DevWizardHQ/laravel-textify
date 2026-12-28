@@ -179,3 +179,21 @@ it('does not take an error reply for a success', function (string $class, string
     'bulksmsbd array error' => [BulkSmsBdProvider::class, '{"error":["x"],"status_code":1001}', '1001', null],
     'dhorola array status' => [DhorolaSmsProvider::class, '{"response":[{"status":["x"]}]}', 'UNKNOWN_ERROR', null],
 ]);
+
+it('reads a BulkSMSBD JSON reply by response_code', function (string $body, bool $success, ?string $code, ?string $error, ?string $reason) {
+    $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isSuccessful())->toBe($success)
+        ->and($response->getErrorCode())->toBe($code)
+        ->and($response->getErrorMessage())->toBe($error)
+        ->and($response->getFailureReason())->toBe($reason);
+})->with([
+    'integer success' => ['{"response_code":202,"message_id":5,"success_message":"SMS Submitted Successfully","error_message":""}', true, null, null, null],
+    'string success' => ['{"response_code":"202"}', true, null, null, null],
+    'success over status_code' => ['{"response_code":202,"status_code":1005}', true, null, null, null],
+    'error list' => ['{"response_code":1003,"error_message":["The api key field is required."]}', false, '1003', 'The api key field is required.', null],
+    'error text' => ['{"response_code":"1011","error_message":"User Id not found"}', false, '1011', 'User Id not found', 'AUTHENTICATION_FAILED'],
+    'error without text' => ['{"response_code":1007,"error_message":""}', false, '1007', 'Balance Insufficient', 'INSUFFICIENT_BALANCE'],
+    'unlisted without text' => ['{"response_code":1999}', false, '1999', 'Unknown error occurred', null],
+    'odd types' => ['{"response_code":["x"],"error_message":[["y"]]}', false, 'UNKNOWN_ERROR', 'Unknown error occurred', null],
+]);

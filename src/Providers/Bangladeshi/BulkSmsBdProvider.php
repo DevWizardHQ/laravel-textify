@@ -14,6 +14,15 @@ class BulkSmsBdProvider extends BaseProvider
 {
     protected array $supportedCountries = ['BD'];
 
+    private const ERROR_MESSAGES = [
+        '1002' => 'Sender id not correct/sender id is disabled',
+        '1003' => 'Please Required all fields/Contact Your System Administrator',
+        '1005' => 'Internal Error',
+        '1006' => 'Balance Validity Not Available',
+        '1007' => 'Balance Insufficient',
+        '1011' => 'User Id not found',
+    ];
+
     /**
      * {@inheritdoc}
      */
@@ -120,24 +129,15 @@ class BulkSmsBdProvider extends BaseProvider
                 );
             }
 
-            $errorMessages = [
-                '1002' => 'Sender id not correct/sender id is disabled',
-                '1003' => 'Please Required all fields/Contact Your System Administrator',
-                '1005' => 'Internal Error',
-                '1006' => 'Balance Validity Not Available',
-                '1007' => 'Balance Insufficient',
-                '1011' => 'User Id not found',
-            ];
-
             return TextifyResponse::failed(
-                errorMessage: $errorMessages[$errorCode ?? ''] ?? $responseText,
+                errorMessage: self::ERROR_MESSAGES[$errorCode ?? ''] ?? $responseText,
                 errorCode: $errorCode ?? 'UNKNOWN_ERROR',
                 rawResponse: $response
             );
         }
 
-        // Fallback for JSON response format
-        $statusCode = $this->replyString($response['status_code'] ?? null);
+        $statusCode = $this->replyString($response['response_code'] ?? null)
+            ?? $this->replyString($response['status_code'] ?? null);
 
         if ($statusCode === '202') {
             return TextifyResponse::success(
@@ -148,12 +148,21 @@ class BulkSmsBdProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorMessage: $this->replyString($response['error'] ?? null)
+            errorMessage: $this->errorText($response['error_message'] ?? null)
+                ?? $this->replyString($response['error'] ?? null)
                 ?? $this->replyString($response['message'] ?? null)
+                ?? self::ERROR_MESSAGES[$statusCode ?? '']
                 ?? 'Unknown error occurred',
             errorCode: $statusCode ?? $this->replyString($response['code'] ?? null) ?? 'UNKNOWN_ERROR',
             rawResponse: $response
         );
+    }
+
+    private function errorText(mixed $value): ?string
+    {
+        $text = implode(' ', array_filter((array) $value, 'is_string'));
+
+        return $text === '' ? null : $text;
     }
 
     /**
