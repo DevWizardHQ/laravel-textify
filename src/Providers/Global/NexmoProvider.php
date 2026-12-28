@@ -9,6 +9,9 @@ use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Routing\FailureReason;
+use GuzzleHttp\HandlerStack;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Vonage\Client;
 use Vonage\Client\Credentials\Basic;
 use Vonage\Client\Exception\Request;
@@ -57,13 +60,28 @@ class NexmoProvider extends BaseProvider
         try {
             // Use Basic authentication with API Key and Secret
             $basic = new Basic($this->config['api_key'], $this->config['api_secret']);
-            $this->vonageClient = new Client($basic, [], new \GuzzleHttp\Client([
-                'timeout' => $this->config['timeout'] ?? 30,
-                'connect_timeout' => $this->config['connect_timeout'] ?? 10,
-            ]));
+            $this->vonageClient = new Client($basic, [], $this->buildHttpClient());
         } catch (\Exception $e) {
             throw new TextifyException('Failed to initialize Vonage client: '.$e->getMessage());
         }
+    }
+
+    private function buildHttpClient(): \GuzzleHttp\Client
+    {
+        $stack = HandlerStack::create();
+
+        // The Vonage SDK ignores HTTP error statuses, and PSR-18 sendRequest() turns http_errors off.
+        $stack->push(fn (callable $handler) => fn (RequestInterface $request, array $options) => $handler($request, $options)->then(
+            fn (ResponseInterface $response) => $response->getStatusCode() >= 400
+                ? throw \GuzzleHttp\Exception\RequestException::create($request, $response)
+                : $response
+        ));
+
+        return new \GuzzleHttp\Client([
+            'handler' => $stack,
+            'timeout' => $this->config['timeout'] ?? 30,
+            'connect_timeout' => $this->config['connect_timeout'] ?? 10,
+        ]);
     }
 
     protected function failureReasonFor(\Throwable $exception): FailureReason
