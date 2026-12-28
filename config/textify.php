@@ -34,9 +34,9 @@ return [
     'fallback' => env('TEXTIFY_FALLBACK_PROVIDER'),
 
     // A timed-out request may already have been sent; falling back could deliver the SMS twice.
-    'fallback_on_timeout' => (bool) env('TEXTIFY_FALLBACK_ON_TIMEOUT', false),
+    'fallback_on_timeout' => env('TEXTIFY_FALLBACK_ON_TIMEOUT', false),
 
-    'fallback_on_server_error' => (bool) env('TEXTIFY_FALLBACK_ON_SERVER_ERROR', true),
+    'fallback_on_server_error' => env('TEXTIFY_FALLBACK_ON_SERVER_ERROR', true),
 
     /*
     |--------------------------------------------------------------------------
@@ -56,13 +56,13 @@ return [
     'routing' => [
         'strategy' => env('TEXTIFY_STRATEGY', 'round_robin'),
         'weights' => env('TEXTIFY_WEIGHTS'),
-        'strict_via' => (bool) env('TEXTIFY_STRICT_VIA', false),
-        'max_seconds' => (int) env('TEXTIFY_ROUTING_MAX_SECONDS', 55),
+        'strict_via' => env('TEXTIFY_STRICT_VIA', false),
+        'max_seconds' => env('TEXTIFY_ROUTING_MAX_SECONDS', 55),
         'cache_store' => env('TEXTIFY_CACHE_STORE'),
         'circuit_breaker' => [
-            'enabled' => (bool) env('TEXTIFY_CIRCUIT_BREAKER', true),
-            'threshold' => (int) env('TEXTIFY_CIRCUIT_BREAKER_THRESHOLD', 3),
-            'cooldown' => (int) env('TEXTIFY_CIRCUIT_BREAKER_COOLDOWN', 60),
+            'enabled' => env('TEXTIFY_CIRCUIT_BREAKER', true),
+            'threshold' => env('TEXTIFY_CIRCUIT_BREAKER_THRESHOLD', 3),
+            'cooldown' => env('TEXTIFY_CIRCUIT_BREAKER_COOLDOWN', 60),
         ],
     ],
 

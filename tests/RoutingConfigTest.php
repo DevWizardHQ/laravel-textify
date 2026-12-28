@@ -40,6 +40,36 @@ it('reads the shipped config file without problems', function () {
         ->and($config->problems)->toBe([]);
 });
 
+it('passes a mistyped env value through the config file to the parser', function () {
+    $typos = [
+        'TEXTIFY_FALLBACK_ON_TIMEOUT' => 'flase',
+        'TEXTIFY_FALLBACK_ON_SERVER_ERROR' => 'flase',
+        'TEXTIFY_STRICT_VIA' => 'flase',
+        'TEXTIFY_ROUTING_MAX_SECONDS' => 'soon',
+        'TEXTIFY_CIRCUIT_BREAKER' => 'flase',
+        'TEXTIFY_CIRCUIT_BREAKER_THRESHOLD' => 'few',
+        'TEXTIFY_CIRCUIT_BREAKER_COOLDOWN' => 'long',
+    ];
+
+    foreach ($typos as $key => $value) {
+        $_SERVER[$key] = $value;
+    }
+
+    try {
+        $config = routingConfigFrom(require __DIR__.'/../config/textify.php');
+    } finally {
+        foreach (array_keys($typos) as $key) {
+            unset($_SERVER[$key]);
+        }
+    }
+
+    expect($config->fallbackOnTimeout)->toBeFalse()->and($config->fallbackOnServerError)->toBeTrue()
+        ->and($config->strictVia)->toBeFalse()->and($config->maxSeconds)->toBe(55)
+        ->and($config->breakerEnabled)->toBeTrue()->and($config->breakerThreshold)->toBe(3)
+        ->and($config->breakerCooldown)->toBe(60)->and($config->problems)->toHaveCount(7)
+        ->and(implode(' ', $config->problems))->toContain('flase', 'soon', 'few', 'long', 'true or false');
+});
+
 it('reads strings as they come from env', function () {
     $config = routingConfigFrom([
         'default' => 'mimsms',
@@ -87,7 +117,8 @@ it('reports a bad value once and uses the default', function (array $overrides, 
 
     expect($config->problems)->toHaveCount(1)->and($config->problems[0])->toContain(...$named)
         ->and($config->strategy)->toBe(RoutingStrategy::RoundRobin)
-        ->and($config->skipMissingSender)->toBeFalse()->and($config->maxSeconds)->toBe(55);
+        ->and($config->skipMissingSender)->toBeFalse()->and($config->maxSeconds)->toBe(55)
+        ->and($config->fallbackOnTimeout)->toBeFalse()->and($config->breakerEnabled)->toBeTrue();
 })->with([
     'strategy' => [['routing' => ['strategy' => 'fastest']], ['routing.strategy', 'fastest', 'round_robin']],
     'strategy type' => [['routing' => ['strategy' => ['weighted']]], ['routing.strategy', 'array']],
@@ -105,7 +136,8 @@ it('reports a bad value once and uses the default', function (array $overrides, 
     'error codes type' => [['providers' => ['mimsms' => ['error_codes' => '208']]], ['providers.mimsms.error_codes']],
     'max_seconds zero' => [['routing' => ['max_seconds' => 0]], ['max_seconds', '0']],
     'max_seconds text' => [['routing' => ['max_seconds' => 'soon']], ['max_seconds', 'soon']],
-    'boolean' => [['fallback_on_timeout' => 'maybe'], ['fallback_on_timeout', 'maybe']],
+    'timeout flag typo' => [['fallback_on_timeout' => 'flase'], ['fallback_on_timeout', 'flase', 'true or false']],
+    'breaker flag typo' => [['routing' => ['circuit_breaker' => ['enabled' => 'flase']]], ['circuit_breaker.enabled', 'flase', 'true or false']],
     'routing' => [['routing' => 'weighted'], ['routing', 'weighted']],
     'cache store' => [['routing' => ['cache_store' => ['redis']]], ['cache_store', 'array']],
 ]);
