@@ -129,7 +129,7 @@ class BulkSmsBdProvider extends BaseProvider
             ];
 
             return TextifyResponse::failed(
-                errorMessage: $errorMessages[$errorCode] ?? $responseText,
+                errorMessage: $errorMessages[$errorCode ?? ''] ?? $responseText,
                 errorCode: $errorCode ?? 'UNKNOWN_ERROR',
                 rawResponse: $response
             );
