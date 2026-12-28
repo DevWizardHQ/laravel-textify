@@ -6,6 +6,7 @@ namespace DevWizard\Textify\Routing;
 
 use Closure;
 use DevWizard\Textify\Support\SafeLog;
+use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Cache\Repository;
 use Illuminate\Support\Facades\Cache;
 
@@ -60,9 +61,9 @@ final class CircuitBreaker
         $this->guard($provider, null, function (Repository $cache) use ($provider): void {
             $wasOpened = $cache->get($this->key($provider, 'open_until')) !== null;
 
-            foreach (['failures', 'open_until', 'probe'] as $name) {
-                $cache->forget($this->key($provider, $name));
-            }
+            (new RateLimiter($cache))->clear($this->key($provider, 'failures'));
+            $cache->forget($this->key($provider, 'open_until'));
+            $cache->forget($this->key($provider, 'probe'));
 
             if ($wasOpened) {
                 SafeLog::write('info', 'Textify provider restored', ['provider' => $provider]);
@@ -84,21 +85,24 @@ final class CircuitBreaker
                 return;
             }
 
-            if ($openUntil === null && ! $opensAtOnce) {
-                $failures = $this->key($provider, 'failures');
-                $cache->add($failures, 0, $this->cooldown);
+            $limiter = new RateLimiter($cache);
+            $failures = $this->key($provider, 'failures');
 
-                if ((int) $cache->increment($failures) < $this->threshold) {
-                    return;
-                }
+            if ($openUntil === null && ! $opensAtOnce && $limiter->hit($failures, $this->cooldown) < $this->threshold) {
+                return;
             }
 
-            $cache->put(
+            $stored = $cache->put(
                 $this->key($provider, 'open_until'),
                 now()->getTimestamp() + $this->cooldown,
                 $this->cooldown + self::OPEN_UNTIL_GRACE_SECONDS,
             );
-            $cache->forget($this->key($provider, 'failures'));
+
+            if (! $stored) {
+                throw new \RuntimeException('The cache store refused the write.');
+            }
+
+            $limiter->clear($failures);
             $cache->forget($this->key($provider, 'probe'));
 
             if ($openUntil === null || ! $this->coolingDown($openUntil)) {

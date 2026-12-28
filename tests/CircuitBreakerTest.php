@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use DevWizard\Textify\Routing\CircuitBreaker;
 use DevWizard\Textify\Routing\FailureReason;
+use Illuminate\Cache\ArrayStore;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 
@@ -190,3 +191,57 @@ it('does nothing when disabled', function () {
         ->and($breaker->acquire('alpha'))->toBeTrue();
     Log::shouldNotHaveReceived('log');
 });
+
+it('stays closed and warns when the store refuses a write', function () {
+    Log::spy();
+    Cache::extend('refusing', fn () => Cache::repository(new class extends ArrayStore
+    {
+        public function put($key, $value, $seconds)
+        {
+            return false;
+        }
+    }));
+    config()->set('cache.stores.refusing', ['driver' => 'refusing']);
+    $breaker = breakerUnderTest(store: 'refusing');
+
+    failBreaker($breaker, 1, FailureReason::InsufficientBalance);
+
+    expect($breaker->state('alpha'))->toBe(CircuitBreaker::CLOSED);
+    Log::shouldHaveReceived('log')->once();
+    Log::shouldHaveReceived('log')->withArgs(fn (string $level, string $message) => $message === 'Textify circuit breaker cache unavailable');
+});
+
+it('counts failures on a redis store that serializes values', function (string $serializer) {
+    if (! extension_loaded('redis') || ! defined("Redis::{$serializer}")) {
+        $this->markTestSkipped('phpredis with this serializer is not installed');
+    }
+
+    config()->set('database.redis.client', 'phpredis');
+    config()->set('database.redis.textify_breaker_test', [
+        'host' => '127.0.0.1',
+        'port' => 6379,
+        'database' => 0,
+        'prefix' => 'textify-test-'.bin2hex(random_bytes(6)).':',
+        'serializer' => constant("Redis::{$serializer}"),
+    ]);
+    config()->set('database.redis.options', []);
+    config()->set('cache.stores.breaker_redis', ['driver' => 'redis', 'connection' => 'textify_breaker_test']);
+
+    try {
+        Cache::store('breaker_redis')->get('ping');
+    } catch (RedisException) {
+        $this->markTestSkipped('no local Redis');
+    }
+
+    $breaker = breakerUnderTest(store: 'breaker_redis');
+
+    try {
+        failBreaker($breaker, 2);
+        expect($breaker->state('alpha'))->toBe(CircuitBreaker::CLOSED);
+
+        failBreaker($breaker, 1);
+        expect($breaker->state('alpha'))->toBe(CircuitBreaker::OPEN);
+    } finally {
+        $breaker->recordSuccess('alpha');
+    }
+})->with(['SERIALIZER_PHP', 'SERIALIZER_IGBINARY']);
