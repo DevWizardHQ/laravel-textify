@@ -309,6 +309,11 @@ Activate this skill when:
     php artisan migrate
     ```
 
+    Activity rows are kept until you prune them. Schedule `textify:prune`; the age comes from `textify.activity_tracking.retention_days` (90 by default):
+    ```php
+    Schedule::command('textify:prune')->daily()->withoutOverlapping();
+    ```
+
 20. **Query activity tracking via the `TextifyActivity` model**:
     ```php
     use DevWizard\Textify\Models\TextifyActivity;
@@ -483,9 +488,11 @@ SendPromotionalSms::dispatch('Flash sale! 50% off everything today.', $phones);
 ## Artisan Commands
 
 ```bash
+php artisan textify:test                                     # Asks for the number and the provider
 php artisan textify:test --to=01712345678 --message="Test"  # Send test SMS
 php artisan textify:test --driver=twilio                     # Test specific provider
 php artisan textify:table                                    # Publish activity migration
+php artisan textify:prune --days=45                          # Delete old activity rows (filters: --failed, --successful, --status, --provider, --all, --dry-run)
 ```
 
 ## Common Anti-Patterns to Avoid
