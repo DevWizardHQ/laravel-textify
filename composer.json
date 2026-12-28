@@ -1,6 +1,6 @@
 {
     "name": "devwizardhq/laravel-textify",
-    "description": "🚀 Enterprise-ready Laravel SMS package supporting 8+ providers including Bangladeshi (DhorolaSMS, BulkSMSBD, MimSMS, eSMS, REVE SMS, Alpha SMS) & international gateways (Twilio, Nexmo). Features automatic fallback, queue integration, activity tracking, balance checking, and fluent API for production-grade SMS solutions.",
+    "description": "Send SMS from Laravel through Bangladeshi gateways, Twilio and Vonage, with provider routing and fallback, queues, notifications and activity tracking.",
     "keywords": [
         "laravel",
         "laravel-textify",

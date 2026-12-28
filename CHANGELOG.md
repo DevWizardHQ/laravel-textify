@@ -217,7 +217,7 @@ Maintenance release. No user-facing behaviour changes.
 
 ### What's Changed
 
-#### 🚀 New Features
+#### New Features
 
 * **feat: add connect_timeout configuration option**
   - Added `connect_timeout` option to all SMS provider configurations
@@ -227,14 +227,14 @@ Maintenance release. No user-facing behaviour changes.
   - Default `connect_timeout` is 10 seconds, configurable per provider
   
 
-#### ⚡ Enhanced Provider Configuration
+#### Enhanced Provider Configuration
 
 * **Timeout Configuration:** Providers now support two distinct timeout settings:
   - `timeout`: Maximum time (in seconds) to wait for a response from the API (default: 30s)
   - `connect_timeout`: Maximum time (in seconds) to wait for connection establishment (default: 10s)
   
 
-#### 📋 Updated Providers
+#### Updated Providers
 
 All SMS providers now support the new `connect_timeout` configuration:
 
@@ -246,7 +246,7 @@ All SMS providers now support the new `connect_timeout` configuration:
 - Alpha SMS: `ALPHASMS_CONNECT_TIMEOUT` (default: 10s)
 - Nexmo: `NEXMO_CONNECT_TIMEOUT` (default: 10s)
 
-#### 🧪 Testing
+#### Testing
 
 * Added `ConnectTimeoutTest` with comprehensive test coverage
 * Tests verify proper default values and configuration handling
@@ -309,7 +309,7 @@ MIMSMS_CONNECT_TIMEOUT=12
 
 feat: add Laravel notification channel with comprehensive SMS integration
 
-🔔 MAJOR FEATURE: Laravel Notifications Integration
+MAJOR FEATURE: Laravel Notifications Integration
 
 This commit introduces complete Laravel notification system integration, allowing developers to send SMS notifications using the 'textify' channel alongside mail, database, and other Laravel notification channels.
 
@@ -379,24 +379,24 @@ This commit introduces complete Laravel notification system integration, allowin
 
 ## V1.0.1 - 2025-08-03
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 - **Fixed Critical Queue Bug**: Fixed `queue()` method incorrectly handling multiple contacts by only processing the first contact (`[0]`)
 - **Improved Queue Functionality**: Now properly handles arrays of contacts, creating separate jobs for each recipient
 - **Fixed CI Compatibility**: Removed `describe()` blocks from tests for better CI environment compatibility
 
-### ✨ New Features
+### New Features
 
 - **Added TextifyJobFailed Event**: New event dispatched when queued SMS jobs fail, providing better error tracking
 - **Enhanced Queue Error Handling**: Improved error logging and event dispatching for failed queue jobs
 
-### 🔧 Configuration Cleanup
+### Configuration Cleanup
 
 - **Removed Unused Config**: Cleaned up configuration file by removing unused sections (`queue`, `validation`, `rate_limiting`)
 - **Updated Activity Tracking Default**: Changed `TEXTIFY_ACTIVITY_TRACKING_ENABLED` default to `false` for opt-in behavior
 - **Streamlined Config**: Configuration now only includes implemented features for better clarity
 
-### 📚 Documentation Updates
+### Documentation Updates
 
 - **Updated README**: Fixed activity tracking default value documentation
 - **Enhanced Event Documentation**: Added documentation for new `TextifyJobFailed` event
@@ -405,72 +405,72 @@ This commit introduces complete Laravel notification system integration, allowin
 
 ## \[1.0.1\] - 2025-08-03
 
-### 🐛 Bug Fixes
+### Bug Fixes
 
 - **Fixed Critical Queue Bug**: Fixed `queue()` method incorrectly handling multiple contacts by only processing the first contact (`[0]`)
 - **Improved Queue Functionality**: Now properly handles arrays of contacts, creating separate jobs for each recipient
 - **Fixed CI Compatibility**: Removed `describe()` blocks from tests for better CI environment compatibility
 
-### ✨ New Features
+### New Features
 
 - **Added TextifyJobFailed Event**: New event dispatched when queued SMS jobs fail, providing better error tracking
 - **Enhanced Queue Error Handling**: Improved error logging and event dispatching for failed queue jobs
 
-### 🔧 Configuration Cleanup
+### Configuration Cleanup
 
 - **Removed Unused Config**: Cleaned up configuration file by removing unused sections (`queue`, `validation`, `rate_limiting`)
 - **Updated Activity Tracking Default**: Changed `TEXTIFY_ACTIVITY_TRACKING_ENABLED` default to `false` for opt-in behavior
 - **Streamlined Config**: Configuration now only includes implemented features for better clarity
 
-### 📚 Documentation Updates
+### Documentation Updates
 
 - **Updated README**: Fixed activity tracking default value documentation
 - **Enhanced Event Documentation**: Added documentation for new `TextifyJobFailed` event
 
 ## \[1.0.0\] - 2025-08-03
 
-### 🎉 Initial Release
+### Initial Release
 
 Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Laravel applications with support for multiple SMS providers, automatic fallback, queue integration, and extensive monitoring capabilities.
 
-### ✨ Core Features
+### Core Features
 
-#### 📱 Multi-Provider SMS Support
+#### Multi-Provider SMS Support
 
 - **8+ SMS Providers** with unified API
 - **6 Bangladeshi Providers**: DhorolaSMS, BulkSMSBD, MimSMS, eSMS, REVE SMS, Alpha SMS
 - **2 International Providers**: Twilio, Nexmo/Vonage (with optional SDK dependencies)
 - **2 Development Providers**: Log (development), Array (testing)
 
-#### 🚀 Developer Experience
+#### Developer Experience
 
 - **Fluent API**: Chainable methods for intuitive SMS composition
 - **Unified Send Interface**: Multiple input formats support
 - **Laravel Integration**: Service provider, facades, auto-discovery
 - **Type Safety**: Full PHP 8.3+ type declarations with comprehensive DocBlocks
 
-#### 🔄 Reliability & Performance
+#### Reliability & Performance
 
 - **Automatic Fallback System**: Seamless failover between providers
 - **Laravel Queue Integration**: Background SMS processing for high-volume sending
 - **Connection Pooling**: Efficient HTTP client management
 - **Retry Mechanisms**: Configurable retry logic for failed requests
 
-#### 📊 Monitoring & Analytics
+#### Monitoring & Analytics
 
 - **Activity Tracking**: Database and file-based SMS activity logging
 - **Balance Checking**: Real-time account balance for supported providers
 - **Event System**: Laravel events for SMS lifecycle (TextifySending, TextifySent, TextifyFailed)
 - **Comprehensive Logging**: Debug and audit logging with configurable channels
 
-#### 🛡️ Security & Validation
+#### Security & Validation
 
 - **Phone Number Validation**: Country-specific validation and formatting
 - **Input Sanitization**: Comprehensive input validation and sanitization
 - **SSL/TLS Support**: Secure API communications with verification options
 - **API Key Management**: Secure credential handling via environment variables
 
-### 🏗️ Technical Architecture
+### Technical Architecture
 
 #### Core Components
 
@@ -501,9 +501,9 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Custom Provider Support**: Easy extension system for adding new providers
 - **Provider Health Monitoring**: Built-in health checks and status monitoring
 
-### 📋 Provider Details
+### Provider Details
 
-#### 🇧🇩 Bangladeshi Providers
+#### Bangladeshi Providers
 
 | Provider       | Features             | Authentication               | Special Features                   |
 | -------------- | -------------------- | ---------------------------- | ---------------------------------- |
@@ -514,14 +514,14 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 | **REVE SMS**   | Premium gateway      | API Key + Secret + Client ID | Multi-endpoint, balance check      |
 | **Alpha SMS**  | Flexible API         | API Key                      | Dual format support, balance check |
 
-#### 🌍 International Providers
+#### International Providers
 
 | Provider   | Features                                   | Requirements             | Installation                     |
 | ---------- | ------------------------------------------ | ------------------------ | -------------------------------- |
 | **Twilio** | Global leader, webhooks, advanced features | Account SID + Auth Token | `composer require twilio/sdk`    |
 | **Nexmo**  | International coverage, analytics          | API Key + Secret         | `composer require vonage/client` |
 
-### ⚙️ Configuration & Setup
+### Configuration & Setup
 
 #### Environment Variables
 
@@ -537,7 +537,7 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Eloquent Model**: `TextifyActivity` model for SMS analytics
 - **Query Builder**: Rich querying capabilities for SMS data
 
-### 🧪 Testing & Quality
+### Testing & Quality
 
 #### Testing Infrastructure
 
@@ -553,7 +553,7 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Architecture Testing**: Ensures clean architecture principles
 - **PSR Compliance**: Follows PHP standards and Laravel conventions
 
-### 🔧 Advanced Features
+### Advanced Features
 
 #### Queue Integration
 
@@ -576,7 +576,7 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Middleware Support**: Request/response middleware capabilities
 - **Hook System**: Pre/post-send hooks for custom logic
 
-### 📊 Logging & Monitoring
+### Logging & Monitoring
 
 #### Activity Tracking Options
 
@@ -591,7 +591,7 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Laravel Log Integration**: Uses Laravel's logging infrastructure
 - **Custom Log Channels**: Configurable log channels for different environments
 
-### 🚀 Performance Optimizations
+### Performance Optimizations
 
 #### Efficiency Features
 
@@ -607,7 +607,7 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Rate Limiting**: Built-in rate limiting to respect provider limits
 - **Monitoring Integration**: Ready for APM and monitoring tools
 
-### 📚 Documentation
+### Documentation
 
 #### Comprehensive Documentation
 
@@ -617,7 +617,7 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Best Practices**: Production deployment recommendations
 - **Troubleshooting**: Common issues and solutions
 
-### 🔄 Future-Ready
+### Future-Ready
 
 #### Planned Features
 
@@ -627,7 +627,7 @@ Laravel Textify v1.0.0 is a comprehensive, enterprise-ready SMS package for Lara
 - **Analytics Dashboard**: Web interface for SMS analytics
 - **Multi-tenancy**: Support for multi-tenant applications
 
-### 📈 Compatibility
+### Compatibility
 
 #### Requirements
 
