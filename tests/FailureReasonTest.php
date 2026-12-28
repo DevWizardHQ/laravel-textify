@@ -277,3 +277,25 @@ it('keeps the send result when the log channel throws', function (Closure $reply
     'accepted SMS, TextifySent listener throws' => [fn () => new Response(200, [], '{"Status":"0","Message_ID":"m1"}'), TextifySent::class, true, null],
     'timeout, TextifyFailed listener throws' => [fn () => new ConnectException('cURL error 28: Operation timed out after 30001 milliseconds', new Request('POST', 'http://sms.test')), TextifyFailed::class, false, 'TIMEOUT'],
 ]);
+
+it('fails over when the certificate is rejected', function (int $errno, FailureReason $expected) {
+    $exception = new RequestException("cURL error {$errno}: SSL certificate problem", new Request('POST', 'https://sms.test'));
+
+    expect(FailureReason::fromThrowable($exception))->toBe($expected)
+        ->and(FailureReason::fromThrowable(new Exception('wrapped', 0, $exception)))->toBe($expected);
+})->with([
+    [51, FailureReason::ConnectionFailed],
+    [60, FailureReason::ConnectionFailed],
+    [83, FailureReason::ConnectionFailed],
+    [90, FailureReason::ConnectionFailed],
+    [91, FailureReason::ConnectionFailed],
+    [600, FailureReason::Timeout],
+]);
+
+it('keeps an answered request out of the certificate rule', function () {
+    $request = new Request('POST', 'https://sms.test');
+    $class = class_exists('GuzzleHttp\\Exception\\ResponseException') ? 'GuzzleHttp\\Exception\\ResponseException' : RequestException::class;
+    $exception = new $class('cURL error 60: late failure', $request, new Response(200));
+
+    expect(FailureReason::fromThrowable($exception))->toBe(FailureReason::Timeout);
+});

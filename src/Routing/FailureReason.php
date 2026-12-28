@@ -46,7 +46,7 @@ enum FailureReason: string
             }
 
             if ($current instanceof TransferException) {
-                return self::Timeout;
+                return self::isRejectedCertificate($current) ? self::ConnectionFailed : self::Timeout;
             }
         }
 
@@ -94,6 +94,14 @@ enum FailureReason: string
     public function opensBreakerAtOnce(): bool
     {
         return $this === self::InsufficientBalance || $this === self::AuthenticationFailed;
+    }
+
+    /** Guzzle 7 reports these handshake failures as a plain RequestException. */
+    private static function isRejectedCertificate(TransferException $exception): bool
+    {
+        $response = method_exists($exception, 'getResponse') ? $exception->getResponse() : null;
+
+        return $response === null && preg_match('/cURL error (?:51|60|83|90|91)\b/', $exception->getMessage()) === 1;
     }
 
     /**
