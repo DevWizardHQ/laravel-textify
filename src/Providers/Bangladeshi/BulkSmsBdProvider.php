@@ -12,6 +12,8 @@ use DevWizard\Textify\Support\SafeLog;
 
 class BulkSmsBdProvider extends BaseProvider
 {
+    use ReadsRejectionText;
+
     protected array $supportedCountries = ['BD'];
 
     private const ERROR_MESSAGES = [
@@ -110,6 +112,7 @@ class BulkSmsBdProvider extends BaseProvider
 
             $response = $this->client->post('/api/smsapi', [
                 'form_params' => $params,
+                'allow_redirects' => ['strict' => true],
                 'headers' => [
                     'Accept' => 'text/plain,application/json',
                 ],
@@ -141,14 +144,18 @@ class BulkSmsBdProvider extends BaseProvider
         $responseText = $this->replyString($response['response'] ?? null);
 
         if ($responseText !== null) {
-            preg_match('/^\D*(\d+)/', $responseText, $matches);
-            $code = $matches[1] ?? '';
-            $errorCode = preg_match('/^1\d{3}$/', $code) === 1 ? $code : null;
+            preg_match('/^\D*(\d+)/', $responseText, $anyNumber);
+            preg_match('/^(?:(?:error|code)\s*:\s*)*(1\d{3})\b/i', $responseText, $leading);
 
-            $negative = preg_match('/\b(not|un(?!icode\b|ique\b)[a-z]+|fail[a-z]*|error|invalid|reject[a-z]*)\b/i', $responseText) === 1;
-            $claimsSuccess = ! $negative && preg_match('/\bsuccess(ful|fully)?\b/i', $responseText) === 1;
+            $negative = preg_match('/\b(not|no|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied)\b/i', $responseText) === 1;
+            $claimsSent = preg_match('/(?<!not )(?<!no )(?<!not be )(?<!not been )\b(success(ful(ly)?)?|submitted)\b/i', $responseText) === 1;
+            $errorCode = $claimsSent ? null : ($leading[1] ?? null);
 
-            if ($code === '202' || ($errorCode === null && $claimsSuccess)) {
+            $accepted = preg_match('/^202\b/', $responseText) === 1
+                || (! $negative && (($anyNumber[1] ?? '') === '202'
+                    || (! isset($leading[1]) && preg_match('/\bsuccess(ful|fully)?\b/i', $responseText) === 1)));
+
+            if ($accepted) {
                 return TextifyResponse::success(
                     messageId: uniqid('bulksmsbd_'),
                     status: 'sent',
@@ -160,7 +167,7 @@ class BulkSmsBdProvider extends BaseProvider
                 errorMessage: self::ERROR_MESSAGES[$errorCode ?? ''] ?? $responseText,
                 errorCode: $errorCode ?? 'UNKNOWN_ERROR',
                 rawResponse: $response,
-                failureReason: $negative || $responseText === $errorCode ? $this->rejectionReason($errorCode)?->value : null
+                failureReason: $negative || $responseText === $errorCode ? $this->rejectionReason($errorCode, $responseText)?->value : null
             );
         }
 
@@ -183,17 +190,21 @@ class BulkSmsBdProvider extends BaseProvider
                 ?? 'Unknown error occurred',
             errorCode: $statusCode ?? $this->replyString($response['code'] ?? null) ?? 'UNKNOWN_ERROR',
             rawResponse: $response,
-            failureReason: $this->rejectionReason($this->replyString($response['response_code'] ?? null))?->value
+            failureReason: $this->rejectionReason(
+                $this->replyString($response['response_code'] ?? null),
+                $this->errorText($response['error_message'] ?? null) ?? ''
+            )?->value
         );
     }
 
-    private function rejectionReason(?string $code): ?FailureReason
+    private function rejectionReason(?string $code, string $text): ?FailureReason
     {
         if (preg_match('/^1\d{3}$/', $code ?? '') !== 1) {
             return null;
         }
 
-        return $this->errorReasons()[$code] ?? FailureReason::ProviderError;
+        return $this->errorReasons()[$code]
+            ?? ($this->saysStatusUnknown($text) ? null : $this->serverFailure(null, $text) ?? FailureReason::ProviderError);
     }
 
     private function errorText(mixed $value): ?string
@@ -222,6 +233,7 @@ class BulkSmsBdProvider extends BaseProvider
             'form_params' => [
                 'api_key' => $this->config['api_key'],
             ],
+            'allow_redirects' => ['strict' => true],
         ])));
 
         $data = json_decode($body, true);

@@ -16,6 +16,7 @@ use DevWizard\Textify\Providers\BaseProvider;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Middleware;
 use GuzzleHttp\Psr7\Response;
 
 function bdConfig(): array
@@ -185,7 +186,7 @@ it('does not take an error reply for a success', function (string $class, string
     'bulksmsbd unsuccessful' => [BulkSmsBdProvider::class, 'unsuccessful', 'UNKNOWN_ERROR', null],
     'bulksmsbd date' => [BulkSmsBdProvider::class, 'error on 2026-12-28', 'UNKNOWN_ERROR', null],
     'bulksmsbd bare unlisted code' => [BulkSmsBdProvider::class, '1040', '1040', 'PROVIDER_ERROR'],
-    'bulksmsbd unlisted code claiming success' => [BulkSmsBdProvider::class, '1234 SMS submitted successfully', '1234', null],
+    'bulksmsbd unlisted code claiming success' => [BulkSmsBdProvider::class, '1234 SMS submitted successfully', 'UNKNOWN_ERROR', null],
     'bulksmsbd success with not' => [BulkSmsBdProvider::class, 'Not submitted successfully', 'UNKNOWN_ERROR', null],
     'bulksmsbd success with failed' => [BulkSmsBdProvider::class, 'Failed, no success', 'UNKNOWN_ERROR', null],
     'bulksmsbd success with invalid' => [BulkSmsBdProvider::class, 'Invalid request, success false', 'UNKNOWN_ERROR', null],
@@ -471,6 +472,79 @@ it('describes every listed BulkSMSBD code', function (string $code) {
 
     expect($response->getErrorMessage())->not->toBe('Unknown error occurred');
 })->with(['1002', '1003', '1005', '1006', '1007', '1011', '1012', '1013', '1014', '1015', '1016', '1017', '1018', '1019', '1020', '1021', '1031', '1032']);
+
+it('keeps an accepted BulkSMSBD text a success', function (string $text) {
+    $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $text))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isSuccessful())->toBeTrue();
+})->with([
+    'units left' => ['SMS submitted successfully. 1500 units left'],
+    'balance like a code' => ['SMS submitted successfully. Balance 1018'],
+    'unit used' => ['SMS submitted successfully. 1 unit used'],
+    'until' => ['SMS submitted successfully, valid until 2027'],
+    'code 202 first' => ['202 SMS submitted, do not reply'],
+]);
+
+it('reads a BulkSMSBD text rejection only when the SMS certainly did not go out', function (string $text, string $code, ?string $reason) {
+    $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $text))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isFailed())->toBeTrue()
+        ->and($response->getErrorCode())->toBe($code)
+        ->and($response->getFailureReason())->toBe($reason);
+})->with([
+    'accepted with do not reply' => ['SMS submitted successfully. ID 1500. Do not reply', 'UNKNOWN_ERROR', null],
+    'listed code claiming success' => ['1018 SMS submitted successfully', 'UNKNOWN_ERROR', null],
+    'listed code claiming submission' => ['1007 SMS submitted', 'UNKNOWN_ERROR', null],
+    'code later in the text' => ['Failed, reference 1007', 'UNKNOWN_ERROR', null],
+    'not submitted 202' => ['Not submitted 202', 'UNKNOWN_ERROR', null],
+    'denied 202' => ['Access denied 202', 'UNKNOWN_ERROR', null],
+    'error prefix' => ['Error: 1007', '1007', 'INSUFFICIENT_BALANCE'],
+    'code prefix' => ['Code: 1040 rejected', '1040', 'PROVIDER_ERROR'],
+    'listed not submitted' => ['1002 sender id wrong, SMS not submitted', '1002', 'SENDER_REJECTED'],
+    'unlisted timeout' => ['1040 error: request timed out', '1040', 'TIMEOUT'],
+    'unlisted unknown status' => ['1040 error: status unknown', '1040', null],
+]);
+
+it('reads an unlisted BulkSMSBD JSON code by its text', function (string $text, ?string $reason) {
+    $body = json_encode(['response_code' => 1040, 'error_message' => $text]);
+    $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->getFailureReason())->toBe($reason);
+})->with([
+    ['Gateway timeout', 'TIMEOUT'],
+    ['SMS status unknown', null],
+]);
+
+it('keeps the BulkSMSBD POST body across a redirect', function (Closure $call) {
+    $history = [];
+    $stack = HandlerStack::create(new MockHandler([
+        new Response(301, ['Location' => 'https://sms.test/moved']),
+        new Response(200, [], '{"response_code":202,"balance":1}'),
+    ]));
+    $stack->push(Middleware::history($history));
+    $provider = new BulkSmsBdProvider(bdConfig());
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => $stack, 'base_uri' => 'http://sms.test']));
+
+    $call($provider);
+
+    expect($history)->toHaveCount(2)
+        ->and($history[1]['request']->getMethod())->toBe('POST')
+        ->and((string) $history[1]['request']->getBody())->toBe((string) $history[0]['request']->getBody())->not->toBe('');
+})->with([
+    'send' => [fn ($provider) => $provider->send(new TextifyMessage('01712345678', 'Hi'))],
+    'balance' => [fn ($provider) => $provider->getBalance()],
+]);
+
+it('posts a Bangla text with & and + unchanged', function () {
+    $mock = new MockHandler([new Response(200, [], '{"response_code":202}')]);
+    $provider = new BulkSmsBdProvider(bdConfig());
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => HandlerStack::create($mock)]));
+
+    $provider->send(new TextifyMessage('01712345678', 'আপনার বিল ৫০০+ & ভ্যাট'));
+    parse_str((string) $mock->getLastRequest()->getBody(), $form);
+
+    expect($form['message'])->toBe('আপনার বিল ৫০০+ & ভ্যাট')->and($form)->toHaveCount(5);
+});
 
 it('takes only a 100x to 103x number as a BulkSMSBD error code', function (string $body) {
     expect(bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->getBalance())->toBe((float) $body);
