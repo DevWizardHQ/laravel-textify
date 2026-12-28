@@ -141,7 +141,7 @@ class ReveSmsProvider extends BaseProvider
                     '114' => 'failed',
                 ];
 
-                return $statusMap[$this->replyString($body['Status'])] ?? 'unknown';
+                return $statusMap[$this->replyString($body['Status']) ?? ''] ?? 'unknown';
             }
 
             return 'unknown';
