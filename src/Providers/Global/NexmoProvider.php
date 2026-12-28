@@ -8,8 +8,14 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 use Vonage\Client;
 use Vonage\Client\Credentials\Basic;
+use Vonage\Client\Exception\Request;
+use Vonage\Client\Exception\RequestException;
+use Vonage\Client\Exception\Server;
+use Vonage\Client\Exception\ServerException;
+use Vonage\Client\Exception\ThrottleException;
 use Vonage\SMS\Message\SMS;
 
 class NexmoProvider extends BaseProvider
@@ -51,10 +57,38 @@ class NexmoProvider extends BaseProvider
         try {
             // Use Basic authentication with API Key and Secret
             $basic = new Basic($this->config['api_key'], $this->config['api_secret']);
-            $this->vonageClient = new Client($basic);
+            $this->vonageClient = new Client($basic, [], new \GuzzleHttp\Client([
+                'timeout' => $this->config['timeout'] ?? 30,
+                'connect_timeout' => $this->config['connect_timeout'] ?? 10,
+                'verify' => $this->config['verify_ssl'] ?? true,
+            ]));
         } catch (\Exception $e) {
             throw new TextifyException('Failed to initialize Vonage client: '.$e->getMessage());
         }
+    }
+
+    protected function failureReasonFor(\Throwable $exception): FailureReason
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof ThrottleException) {
+                return FailureReason::RateLimitExceeded;
+            }
+
+            if ($current instanceof ServerException || $current instanceof Server) {
+                return FailureReason::ServerError;
+            }
+
+            if (($current instanceof RequestException || $current instanceof Request) && $current->getCode() !== 0) {
+                return match ((int) $current->getCode()) {
+                    4 => FailureReason::AuthenticationFailed,
+                    9 => FailureReason::InsufficientBalance,
+                    15 => FailureReason::SenderRejected,
+                    default => FailureReason::ProviderError,
+                };
+            }
+        }
+
+        return parent::failureReasonFor($exception);
     }
 
     protected function sendRequest(TextifyMessage $message): array
@@ -87,7 +121,7 @@ class NexmoProvider extends BaseProvider
                 'message_count' => count($collection), // Total message parts
             ];
         } catch (\Exception $e) {
-            throw new TextifyException('Vonage SMS sending failed: '.$e->getMessage());
+            throw new TextifyException('Vonage SMS sending failed: '.$e->getMessage(), previous: $e);
         }
     }
 

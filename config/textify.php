@@ -158,6 +158,8 @@ return [
             'account_sid' => env('TWILIO_ACCOUNT_SID'),
             'auth_token' => env('TWILIO_AUTH_TOKEN'),
             'from' => env('TWILIO_FROM'),
+            'timeout' => env('TWILIO_TIMEOUT', 30),
+            'connect_timeout' => env('TWILIO_CONNECT_TIMEOUT', 10),
         ],
 
         'nexmo' => [

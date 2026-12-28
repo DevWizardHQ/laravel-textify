@@ -8,6 +8,11 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
+use GuzzleHttp\HandlerStack;
+use Psr\Http\Message\RequestInterface;
+use Twilio\Exceptions\RestException;
+use Twilio\Http\GuzzleClient;
 use Twilio\Rest\Client;
 
 class TwilioProvider extends BaseProvider
@@ -49,11 +54,46 @@ class TwilioProvider extends BaseProvider
         try {
             $this->twilioClient = new Client(
                 $this->config['account_sid'],
-                $this->config['auth_token']
+                $this->config['auth_token'],
+                httpClient: new GuzzleClient($this->buildHttpClient())
             );
         } catch (\Exception $e) {
             throw new TextifyException('Failed to initialize Twilio client: '.$e->getMessage());
         }
+    }
+
+    private function buildHttpClient(): \GuzzleHttp\Client
+    {
+        $timeout = $this->config['timeout'] ?? 30;
+        $stack = HandlerStack::create();
+
+        // Twilio passes 'timeout' => null per request, which overrides a client default.
+        $stack->push(fn (callable $handler) => fn (RequestInterface $request, array $options) => $handler(
+            $request,
+            array_merge($options, ['timeout' => ($options['timeout'] ?? null) ?: $timeout])
+        ));
+
+        return new \GuzzleHttp\Client([
+            'handler' => $stack,
+            'connect_timeout' => $this->config['connect_timeout'] ?? 10,
+        ]);
+    }
+
+    protected function failureReasonFor(\Throwable $exception): FailureReason
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof RestException) {
+                return match (true) {
+                    in_array($current->getStatusCode(), [401, 403], true) => FailureReason::AuthenticationFailed,
+                    $current->getStatusCode() === 429 => FailureReason::RateLimitExceeded,
+                    $current->getStatusCode() === 504 => FailureReason::Timeout,
+                    $current->getStatusCode() >= 500 => FailureReason::ServerError,
+                    default => FailureReason::ProviderError,
+                };
+            }
+        }
+
+        return parent::failureReasonFor($exception);
     }
 
     protected function sendRequest(TextifyMessage $message): array
@@ -85,7 +125,7 @@ class TwilioProvider extends BaseProvider
                 'direction' => $messageInstance->direction,
             ];
         } catch (\Exception $e) {
-            throw new TextifyException('Twilio SMS sending failed: '.$e->getMessage());
+            throw new TextifyException('Twilio SMS sending failed: '.$e->getMessage(), previous: $e);
         }
     }
 
