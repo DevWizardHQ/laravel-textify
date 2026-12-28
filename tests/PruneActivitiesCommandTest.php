@@ -159,7 +159,7 @@ it('keeps a row that stops matching the filters before the delete', function () 
     $stuck = activity(100, ['status' => 'sending', 'success' => false]);
     $changed = false;
     DB::listen(function ($query) use ($stuck, &$changed) {
-        if (! $changed && str_starts_with($query->sql, 'select "id"')) {
+        if (! $changed && preg_match('/^select [`"]id[`"]/', $query->sql) === 1) {
             $changed = true;
             DB::table('textify_activities')->where('id', $stuck->id)->update(['status' => 'sent', 'success' => true]);
         }

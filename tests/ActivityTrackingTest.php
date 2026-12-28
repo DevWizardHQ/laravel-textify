@@ -110,7 +110,7 @@ it('keeps the message and number out of the log when the database fails', functi
 
     $records = json_encode(array_map(fn ($record) => [$record->message, $record->context], $log->getRecords()));
 
-    expect($records)->toContain('SQLSTATE HY000', 'QueryException', 'textify_')
+    expect($records)->toContain('SQLSTATE ', 'QueryException', 'textify_')
         ->not->toContain('994411', '01712345678', 'insert into', 'select ');
 })->with([DatabaseActivityTracker::class, DatabaseLogger::class]);
 
