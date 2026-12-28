@@ -210,6 +210,10 @@ abstract class BaseProvider implements TextifyProviderInterface
             } else {
                 $response = $this->withResolvedReason($response);
 
+                if (($error = $response->getErrorMessage()) !== null) {
+                    $response = $response->withErrorMessage(SafeLog::redact($error, $message->message));
+                }
+
                 $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName());
 
                 if (Flag::on('textify.logging.enabled') && config('textify.logging.log_failed', true)) {
@@ -230,30 +234,30 @@ abstract class BaseProvider implements TextifyProviderInterface
                 SafeLog::write('error', 'Textify failed after the provider replied', [
                     'provider' => $this->getName(),
                     'provider_message_id' => $response->getMessageId(),
-                    'error' => SafeLog::redact($e->getMessage()),
+                    'error' => SafeLog::redact($e->getMessage(), $message->message),
                 ]);
 
                 return $response;
             }
 
             $response = TextifyResponse::failed(
-                errorMessage: SafeLog::redact($e->getMessage()),
+                errorMessage: SafeLog::redact($e->getMessage(), $message->message),
                 errorCode: $this->classifySendException($e),
                 failureReason: $this->failureReasonFor($e)->value
             );
 
             // Track failed activity
-            $this->reportSafely(fn () => $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName()));
+            $this->reportSafely(fn () => $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName()), $message->message);
 
             if (Flag::on('textify.logging.enabled')) {
                 SafeLog::write('error', 'Textify sending failed with exception', [
                     'provider' => $this->getName(),
                     'to' => $message->to,
-                    'error' => SafeLog::redact($e->getMessage()),
+                    'error' => SafeLog::redact($e->getMessage(), $message->message),
                 ]);
             }
 
-            $this->reportSafely(fn () => $this->emit(new TextifyFailed($formattedMessage, $response, $this->getName(), $e)));
+            $this->reportSafely(fn () => $this->emit(new TextifyFailed($formattedMessage, $response, $this->getName(), $e)), $message->message);
 
             return $response;
         }
@@ -266,14 +270,14 @@ abstract class BaseProvider implements TextifyProviderInterface
         }
     }
 
-    private function reportSafely(\Closure $report): void
+    private function reportSafely(\Closure $report, string $smsText): void
     {
         try {
             $report();
         } catch (\Throwable $e) {
             SafeLog::write('error', 'Textify could not report a failed SMS', [
                 'provider' => $this->getName(),
-                'error' => SafeLog::redact($e->getMessage()),
+                'error' => SafeLog::redact($e->getMessage(), $smsText),
             ]);
         }
     }

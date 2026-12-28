@@ -129,6 +129,11 @@ class TextifyResponse
         return get_object_vars($this)['attempts'] ?? [];
     }
 
+    public function withErrorMessage(?string $errorMessage): self
+    {
+        return $this->copy($this->getProvider(), $this->getFailureReason(), $this->getAttempts(), $errorMessage);
+    }
+
     public function withFailureReason(?string $reason): self
     {
         return $this->copy($this->getProvider(), $reason, $this->getAttempts());
@@ -142,12 +147,12 @@ class TextifyResponse
         return $this->copy($provider, $this->getFailureReason(), $attempts);
     }
 
-    private function copy(?string $provider, ?string $failureReason, array $attempts): self
+    private function copy(?string $provider, ?string $failureReason, array $attempts, ?string $errorMessage = null): self
     {
         return new self(
             success: $this->success,
             messageId: $this->messageId,
-            errorMessage: $this->errorMessage,
+            errorMessage: $errorMessage ?? $this->errorMessage,
             errorCode: $this->errorCode,
             rawResponse: $this->rawResponse,
             cost: $this->cost,

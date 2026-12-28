@@ -29,8 +29,12 @@ final class SafeLog
             : self::redact($exception->getMessage());
     }
 
-    public static function redact(string $message): string
+    public static function redact(string $message, ?string $smsText = null): string
     {
+        if ($smsText !== null && mb_strlen($smsText) >= 6) {
+            $message = str_replace($smsText, '[message]', $message);
+        }
+
         return preg_replace('~(https?://[^\s`"\'<>?#]*)[?#][^\s`]*~i', '$1', $message) ?? '';
     }
 }
