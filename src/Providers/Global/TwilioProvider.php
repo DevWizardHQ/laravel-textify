@@ -136,13 +136,14 @@ class TwilioProvider extends BaseProvider
         if (isset($response['sid'])) {
             $status = match ($response['status']) {
                 'accepted', 'queued', 'sending' => 'queued',
-                'sent', 'delivered' => 'delivered',
+                'sent' => 'sent',
+                'delivered' => 'delivered',
                 'failed', 'undelivered' => 'failed',
                 default => 'unknown'
             };
 
             // Check if there's an error
-            if (! empty($response['error_code']) || ! empty($response['error_message'])) {
+            if ($status === 'failed' || ! empty($response['error_code']) || ! empty($response['error_message'])) {
                 return TextifyResponse::failed(
                     errorCode: (string) ($response['error_code'] ?? 'TWILIO_ERROR'),
                     errorMessage: $response['error_message'] ?? 'Unknown Twilio error',
@@ -204,7 +205,7 @@ class TwilioProvider extends BaseProvider
     public function validatePhoneNumber(string $phoneNumber): bool
     {
         // Global providers expect international format with + prefix
-        return preg_match('/^\+[1-9]\d{6,14}$/', $phoneNumber) === 1;
+        return preg_match('/^\+[1-9]\d{6,14}$/', preg_replace('/[\s\-().]+/', '', $phoneNumber)) === 1;
     }
 
     public function formatPhoneNumber(string $phoneNumber): string

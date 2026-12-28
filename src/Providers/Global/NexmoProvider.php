@@ -133,7 +133,8 @@ class NexmoProvider extends BaseProvider
             $sms = new SMS(
                 $message->getTo(),
                 $message->getFrom() ?: $this->config['from'],
-                $message->getMessage()
+                $message->getMessage(),
+                $this->messageType($message->getMessage())
             );
 
             // Add optional client reference if configured
@@ -144,14 +145,20 @@ class NexmoProvider extends BaseProvider
             // Send the SMS
             $collection = $this->vonageClient->sms()->send($sms);
 
-            // Get the first message from the collection
+            $price = 0.0;
+
+            foreach ($collection as $part) {
+                $price += (float) $part->getMessagePrice();
+            }
+
+            $collection->rewind();
             $response = $collection->current();
 
             return [
                 'message_id' => $response->getMessageId(),
                 'status' => $response->getStatus(),
                 'remaining_balance' => $response->getRemainingBalance(),
-                'message_price' => $response->getMessagePrice(),
+                'message_price' => round($price, 8),
                 'network' => $response->getNetwork(),
                 'to' => $response->getTo(),
                 'message_count' => count($collection), // Total message parts
@@ -161,12 +168,19 @@ class NexmoProvider extends BaseProvider
         }
     }
 
+    private function messageType(string $text): string
+    {
+        $isGsm7 = method_exists(SMS::class, 'isGsm7') ? SMS::isGsm7($text) : preg_match('/[^\r\n\x20-\x7E]/', $text) === 0;
+
+        return $isGsm7 ? 'text' : 'unicode';
+    }
+
     protected function parseResponse(array $response): TextifyResponse
     {
         // Check for successful response with message_id
         if (isset($response['message_id'])) {
             $status = match ((int) $response['status']) {
-                0 => 'delivered',
+                0 => 'sent',
                 1 => 'queued',
                 2 => 'failed',
                 3 => 'failed',
@@ -232,7 +246,7 @@ class NexmoProvider extends BaseProvider
     public function validatePhoneNumber(string $phoneNumber): bool
     {
         // Global providers expect international format with + prefix
-        return preg_match('/^\+[1-9]\d{6,14}$/', $phoneNumber) === 1;
+        return preg_match('/^\+[1-9]\d{6,14}$/', preg_replace('/[\s\-().]+/', '', $phoneNumber)) === 1;
     }
 
     public function formatPhoneNumber(string $phoneNumber): string

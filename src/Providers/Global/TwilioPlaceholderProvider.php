@@ -69,8 +69,13 @@ class TwilioPlaceholderProvider extends BaseProvider
 
     public function validatePhoneNumber(string $phoneNumber): bool
     {
-        // Basic validation even without SDK
-        return preg_match('/^\+[1-9]\d{6,14}$/', $phoneNumber) === 1;
+        if (preg_match('/^\+[1-9]\d{6,14}$/', preg_replace('/[\s\-().]+/', '', $phoneNumber)) === 1) {
+            return true;
+        }
+
+        throw new TextifyException(
+            'Twilio SDK is not installed. Please install it using: composer require twilio/sdk'
+        );
     }
 
     public function formatPhoneNumber(string $phoneNumber): string

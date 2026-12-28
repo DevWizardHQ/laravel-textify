@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyMessage;
+use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Providers\Global\NexmoPlaceholderProvider;
 use DevWizard\Textify\Providers\Global\NexmoProvider;
@@ -165,3 +167,91 @@ it('classifies a failed Twilio send', function (int|string $reply, string $reaso
     [504, 'TIMEOUT'],
     ['cURL error 7: Failed to connect', 'CONNECTION_FAILED'],
 ])->skip(! class_exists(Twilio\Rest\Client::class), 'twilio/sdk not installed');
+
+function globalBare(string $provider): BaseProvider
+{
+    return (new ReflectionClass($provider))->newInstanceWithoutConstructor();
+}
+
+function globalParse(string $provider, array $reply): TextifyResponse
+{
+    return (new ReflectionMethod($provider, 'parseResponse'))->invoke(globalBare($provider), $reply);
+}
+
+it('accepts numbers written with separators', function (string $provider, string $number) {
+    $instance = globalBare($provider);
+
+    expect($instance->validatePhoneNumber($number))->toBeTrue()
+        ->and($instance->formatPhoneNumber($number))->toStartWith('+');
+})->with([TwilioProvider::class, NexmoProvider::class, TwilioPlaceholderProvider::class])
+    ->with(['+1 (415) 555-2671', '+880 1712-345678', '+880.1712.345678']);
+
+it('still needs a leading plus', function (string $provider, string $number) {
+    $instance = globalBare($provider);
+
+    try {
+        $valid = $instance->validatePhoneNumber($number);
+    } catch (TextifyException) {
+        $valid = false;
+    }
+
+    expect($valid)->toBeFalse();
+})->with([TwilioProvider::class, NexmoProvider::class, TwilioPlaceholderProvider::class])
+    ->with(['01712345678', '880 1712-345678', '+0 171', '+880x1712345678']);
+
+it('gives the install hint for any number without the Twilio SDK', function (string $number) {
+    $response = (new TwilioPlaceholderProvider)->send(new TextifyMessage($number, 'Hi'));
+
+    expect($response->getFailureReason())->toBe('PROVIDER_UNAVAILABLE')
+        ->and($response->getErrorMessage())->toContain('composer require twilio/sdk');
+})->with(['01712345678', '+8801712345678']);
+
+it('reports an accepted SMS as sent', function (string $provider, array $reply) {
+    expect(globalParse($provider, $reply)->getStatus())->toBe('sent');
+})->with([
+    'twilio' => [TwilioProvider::class, ['sid' => 'SM1', 'status' => 'sent']],
+    'nexmo' => [NexmoProvider::class, ['message_id' => 'm1', 'status' => 0]],
+]);
+
+it('keeps delivered for a delivered Twilio reply', function () {
+    expect(globalParse(TwilioProvider::class, ['sid' => 'SM1', 'status' => 'delivered'])->getStatus())->toBe('delivered');
+});
+
+it('treats a failed Twilio status as a failure', function (string $status, ?int $code, string $expected) {
+    $response = globalParse(TwilioProvider::class, ['sid' => 'SM1', 'status' => $status, 'error_code' => $code]);
+
+    expect($response->isFailed())->toBeTrue()
+        ->and($response->getErrorCode())->toBe($expected)
+        ->and($response->getFailureReason())->toBeNull();
+})->with(['failed', 'undelivered'])->with([[null, 'TWILIO_ERROR'], [30008, '30008']]);
+
+function globalVonageSend(string $text, array $parts): array
+{
+    $reply = new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'message-count' => (string) count($parts),
+        'messages' => array_map(fn (string $price) => [
+            'status' => '0', 'message-id' => 'm1', 'to' => '8801712345678',
+            'remaining-balance' => '1', 'message-price' => $price, 'network' => '47001',
+        ], $parts),
+    ]));
+    $instance = new NexmoProvider(['api_key' => 'k', 'api_secret' => 's', 'from' => 'x']);
+    $mock = new MockHandler([$reply]);
+    globalReflect(globalReflect(globalReflect($instance, 'vonageClient'), 'client'), 'config')['handler']->setHandler($mock);
+
+    $response = $instance->send(new TextifyMessage('+8801712345678', $text));
+
+    return [$response, (string) $mock->getLastRequest()->getBody()];
+}
+
+it('sends non GSM text to Vonage as unicode', function (string $text, string $type) {
+    [$response, $body] = globalVonageSend($text, ['0.03']);
+
+    expect($response->isSuccessful())->toBeTrue()->and(json_decode($body, true)['type'])->toBe($type);
+})->with([['আমি বাংলা', 'unicode'], ["Hello {world} €5\n", 'text']])
+    ->skip(! class_exists(Client::class), 'vonage/client not installed');
+
+it('adds up the price of every Vonage part', function () {
+    [$response] = globalVonageSend('Hi', ['0.03', '0.03', '0.03']);
+
+    expect($response->getCost())->toBe(0.09);
+})->skip(! class_exists(Client::class), 'vonage/client not installed');
