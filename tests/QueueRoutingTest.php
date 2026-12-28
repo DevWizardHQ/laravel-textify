@@ -375,3 +375,14 @@ it('names the provider whose own exception failed the job', function () {
 
     Event::assertDispatched(TextifyJobFailed::class, fn (TextifyJobFailed $event): bool => $event->getProvider() === 'b');
 });
+
+it('fails a bad number without a retry when the reserve cannot be created', function () {
+    config()->set('textify.default', 'a');
+    config()->set('textify.fallback', 'b');
+    app('textify.manager')->extend('a', new FakeProvider('a', accepts: fn () => false));
+    app('textify.manager')->extend('b', fn () => throw new RuntimeException('no keys'));
+
+    Textify::to('12345')->message('Hi')->queue();
+
+    runQueued()->assertFailed();
+});

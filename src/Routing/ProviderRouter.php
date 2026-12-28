@@ -113,7 +113,7 @@ final class ProviderRouter
         $started = now();
         $attempts = $deferred = [];
         $last = $lastName = $unresolved = null;
-        $senderSkipped = false;
+        $usable = $senderSkipped = false;
 
         while (($name = array_shift($queue)) !== null) {
             try {
@@ -126,6 +126,8 @@ final class ProviderRouter
 
                 continue;
             }
+
+            $usable = true;
 
             if (! $accepts) {
                 continue;
@@ -214,7 +216,7 @@ final class ProviderRouter
             return $last->withRouting($lastName, $attempts);
         }
 
-        if ($unresolved !== null) {
+        if ($unresolved !== null && ! $usable) {
             throw $unresolved;
         }
 

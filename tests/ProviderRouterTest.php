@@ -388,6 +388,21 @@ it('throws the last creation error when no provider can be created', function ()
         ->toThrow(RuntimeException::class, 'no b');
 });
 
+it('does not throw for an uncreatable reserve once a provider was usable', function (array $config, ?string $from, bool $accepts, string $code) {
+    $providers = routerFakes(new FakeProvider('a', accepts: fn () => $accepts));
+    $resolve = fn (string $name) => $name === 'b' ? throw new RuntimeException('no keys') : $providers[$name];
+
+    $response = router($config + ['default' => 'a', 'fallback' => 'b'], $providers, resolve: $resolve)
+        ->send('12345', 'hi', $from === null ? null : [$from => 'ACME']);
+
+    expect($response->getErrorCode())->toBe($code)
+        ->and($response->getProvider())->toBeNull()
+        ->and($providers['a']->sent)->toBeEmpty();
+})->with([
+    'refused number' => [[], null, false, 'INVALID_PHONE_NUMBER'],
+    'missing sender' => [['missing_sender' => 'skip'], 'c', true, 'SENDER_NOT_CONFIGURED'],
+]);
+
 it('throws when no provider is configured', function () {
     expect(fn () => router([])->send('01700000000', 'hi', null))->toThrow(TextifyException::class, 'No default provider configured');
 });

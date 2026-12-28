@@ -311,3 +311,17 @@ it('reports config problems once per send and still rotates every recipient', fu
     'simple bulk' => [fn (array $numbers) => Textify::send($numbers, 'Hi')],
     'structured bulk' => [fn (array $numbers) => Textify::send(array_map(fn (string $to): array => ['to' => $to, 'message' => 'Hi'], $numbers))],
 ]);
+
+it('finishes a bulk send past a bad number when the reserve cannot be created', function () {
+    config()->set('textify.default', 'a');
+    config()->set('textify.fallback', 'b');
+    $primary = new FakeProvider('a', accepts: fn (string $to) => $to !== '12345');
+    app('textify.manager')->extend('a', $primary);
+    app('textify.manager')->extend('b', fn () => throw new RuntimeException('no keys'));
+
+    $responses = Textify::send(['01712345678', '12345', '01812345678'], 'Hi');
+
+    expect($responses)->toHaveCount(3)
+        ->and($responses[1]->getErrorCode())->toBe('INVALID_PHONE_NUMBER')
+        ->and($primary->sent)->toHaveCount(2);
+});
