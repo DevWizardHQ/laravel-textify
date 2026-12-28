@@ -59,3 +59,41 @@ it('classifies Vonage errors', function (string $class, int $code, FailureReason
     ['Request', 6, FailureReason::ProviderError],
     ['Request', 0, FailureReason::Unconfirmed],
 ])->skip(! class_exists(Client::class), 'vonage/client not installed');
+
+function globalVonageError(string $name, int $code, mixed $entity): Throwable
+{
+    $class = class_exists("Vonage\\Client\\Exception\\{$name}Exception") ? "{$name}Exception" : $name;
+    $class = "Vonage\\Client\\Exception\\{$class}";
+    $exception = new $class('nope', $code);
+    $exception->setEntity($entity);
+
+    return $exception;
+}
+
+it('treats a partly accepted Vonage message as unconfirmed', function (string $name, int|string $accepted) {
+    $exception = globalVonageError($name, 9, ['messages' => [['status' => $accepted], ['status' => '9']]]);
+
+    expect(globalFailureReason(NexmoProvider::class, new RuntimeException('wrapped', 0, $exception)))
+        ->toBe(FailureReason::Unconfirmed);
+})->with(['Request', 'Server'])->with(['0', 0])
+    ->skip(! class_exists(Client::class), 'vonage/client not installed');
+
+it('keeps the Vonage code when no part was accepted', function (mixed $entity) {
+    expect(globalFailureReason(NexmoProvider::class, globalVonageError('Request', 9, $entity)))
+        ->toBe(FailureReason::InsufficientBalance);
+})->with([
+    'single part' => [['messages' => [['status' => '9']]]],
+    'no entity' => [null],
+    'text entity' => ['nope'],
+    'text messages' => [['messages' => 'nope']],
+    'text part' => [['messages' => ['nope']]],
+])->skip(! class_exists(Client::class), 'vonage/client not installed');
+
+it('leaves TLS verification on for Vonage', function () {
+    $provider = new NexmoProvider(['api_key' => 'k', 'api_secret' => 's', 'from' => 'x', 'verify_ssl' => false]);
+    $vonage = (new ReflectionProperty(NexmoProvider::class, 'vonageClient'))->getValue($provider);
+    $http = (new ReflectionProperty(Client::class, 'client'))->getValue($vonage);
+    $config = (new ReflectionProperty(GuzzleHttp\Client::class, 'config'))->getValue($http);
+
+    expect($config['verify'])->not->toBeFalse();
+})->skip(! class_exists(Client::class), 'vonage/client not installed');

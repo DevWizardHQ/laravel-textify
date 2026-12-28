@@ -60,7 +60,6 @@ class NexmoProvider extends BaseProvider
             $this->vonageClient = new Client($basic, [], new \GuzzleHttp\Client([
                 'timeout' => $this->config['timeout'] ?? 30,
                 'connect_timeout' => $this->config['connect_timeout'] ?? 10,
-                'verify' => $this->config['verify_ssl'] ?? true,
             ]));
         } catch (\Exception $e) {
             throw new TextifyException('Failed to initialize Vonage client: '.$e->getMessage());
@@ -70,6 +69,10 @@ class NexmoProvider extends BaseProvider
     protected function failureReasonFor(\Throwable $exception): FailureReason
     {
         for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($this->hasAcceptedPart($current)) {
+                return FailureReason::Unconfirmed;
+            }
+
             if ($current instanceof ThrottleException) {
                 return FailureReason::RateLimitExceeded;
             }
@@ -89,6 +92,20 @@ class NexmoProvider extends BaseProvider
         }
 
         return parent::failureReasonFor($exception);
+    }
+
+    private function hasAcceptedPart(\Throwable $exception): bool
+    {
+        $entity = method_exists($exception, 'getEntity') ? $exception->getEntity() : null;
+        $parts = is_array($entity) ? ($entity['messages'] ?? null) : null;
+
+        foreach (is_array($parts) ? $parts : [] as $part) {
+            if (is_array($part) && in_array($part['status'] ?? null, [0, '0'], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function sendRequest(TextifyMessage $message): array
