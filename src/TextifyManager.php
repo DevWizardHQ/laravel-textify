@@ -353,14 +353,26 @@ class TextifyManager implements TextifyManagerInterface
 
     protected function dispatchQueuedMessage(string $to, string $message, string|array|null $from, array $metadata, ?string $queueName, int $position): mixed
     {
-        // Without live config the worker cannot see this manager's providers, and a sender array names only one.
-        $provider = $this->liveConfig && ! is_array($from) ? ($this->viaProviders[0] ?? null) : $this->firstProvider();
+        $balanced = $this->viaProviders === null && $this->liveConfig;
+        $fallbacks = $this->fallbackProviders;
+        $names = $this->viaProviders;
 
-        if (is_array($from)) {
-            $from = SenderResolver::clean($from[$provider ?? ''] ?? null);
+        if ($names === null) {
+            $config = $this->routingConfig();
+            $names = $config->active ?: $config->reserve;
+
+            if (! $this->liveConfig && $names !== []) {
+                $fallbacks ??= $config->reserve;
+            }
         }
 
-        $job = new SendTextifyJob(TextifyMessage::create($to, $message, $from, $metadata), $provider ?? 'default');
+        $job = new SendTextifyJob(
+            TextifyMessage::create($to, $message, is_array($from) ? null : $from, $metadata),
+            implode(',', $names) ?: 'default'
+        );
+        $job->sender = is_array($from) ? $from : null;
+        $job->fallbacks = $fallbacks;
+        $job->balanced = $balanced;
 
         if ($queueName) {
             $job->onQueue($queueName);

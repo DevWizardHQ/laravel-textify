@@ -8,6 +8,7 @@ use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Facades\Textify;
 use DevWizard\Textify\Jobs\SendTextifyJob;
 use DevWizard\Textify\Providers\ArrayProvider;
+use DevWizard\Textify\Tests\Support\FakeProvider;
 use DevWizard\Textify\TextifyManager;
 use Illuminate\Support\Facades\Queue;
 
@@ -97,35 +98,42 @@ it('does nothing more after a successful send', function () {
     $job->assertNotFailed();
 });
 
-it('uses the configured fallback once when a queued SMS cannot connect', function () {
-    config()->set('textify.fallback', 'backup');
-    $primary = Mockery::mock(TextifyManager::class);
-    $backup = Mockery::mock(TextifyManager::class);
-    Textify::shouldReceive('via')->once()->with('primary')->andReturn($primary);
-    Textify::shouldReceive('via')->once()->with('backup')->andReturn($backup);
-    $primary->shouldReceive('send')->once()->with('01712345678', 'Hello', null)
-        ->andReturn(TextifyResponse::failed(errorMessage: 'Could not connect', errorCode: TextifyResponse::ERROR_CONNECTION_FAILED));
-    $backup->shouldReceive('send')->once()->with('01712345678', 'Hello', null)
-        ->andReturn(TextifyResponse::success(messageId: 'backup-1'));
+/** @return array{FakeProvider, FakeProvider, SendTextifyJob} */
+function queuedFallbackRun(string $errorCode, string $fallback = 'backup'): array
+{
+    config()->set(['cache.default' => 'array', 'textify.default' => 'primary', 'textify.fallback' => $fallback]);
+    app('textify.manager')->extend('primary', $primary = new FakeProvider('primary', [TextifyResponse::failed('boom', $errorCode)]));
+    app('textify.manager')->extend('backup', $backup = new FakeProvider('backup'));
 
-    $job = (new SendTextifyJob(queuedMessage(), 'primary'))->withFakeQueueInteractions();
+    return [$primary, $backup, (new SendTextifyJob(queuedMessage(), 'primary'))->withFakeQueueInteractions()];
+}
+
+it('uses the configured fallback once when a queued SMS cannot connect', function () {
+    [$primary, $backup, $job] = queuedFallbackRun(TextifyResponse::ERROR_CONNECTION_FAILED);
+
     $job->handle();
 
     $job->assertNotFailed()->assertNotReleased();
+    expect($primary->sent)->toHaveCount(1)
+        ->and($backup->sent)->toHaveCount(1);
 });
 
 it('does not use the fallback for a timeout or an invalid recipient', function (string $errorCode) {
-    config()->set('textify.fallback', 'backup');
-    Textify::shouldReceive('via')->never();
+    [$primary, $backup, $job] = queuedFallbackRun($errorCode);
 
-    handleQueuedFailure($errorCode)->assertFailed();
+    $job->handle();
+
+    $job->assertFailed();
+    expect($primary->sent)->toHaveCount(1)
+        ->and($backup->sent)->toBeEmpty();
 })->with([TextifyResponse::ERROR_TIMEOUT, TextifyResponse::ERROR_INVALID_PHONE_NUMBER]);
 
 it('keeps the original retry when the configured fallback is the same as the primary', function () {
-    config()->set(['textify.default' => 'primary', 'textify.fallback' => 'primary']);
-    Textify::shouldReceive('via')->never();
+    [$primary, $backup, $job] = queuedFallbackRun(TextifyResponse::ERROR_CONNECTION_FAILED, 'primary');
 
-    expect(fn () => handleQueuedFailure(TextifyResponse::ERROR_CONNECTION_FAILED))->toThrow(TextifyException::class);
+    expect(fn () => $job->handle())->toThrow(TextifyException::class)
+        ->and($primary->sent)->toHaveCount(1)
+        ->and($backup->sent)->toBeEmpty();
 });
 
 it('spaces bulk queued messages by the cooldown and honours the queue name override', function () {

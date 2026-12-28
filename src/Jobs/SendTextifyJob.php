@@ -9,6 +9,7 @@ use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Events\TextifyJobFailed;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Facades\Textify;
+use DevWizard\Textify\Routing\FailureReason;
 use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -26,6 +27,14 @@ class SendTextifyJob implements ShouldQueue
 
     /** @var int|array<int, int> */
     public int|array $backoff;
+
+    /** @var string|array<string, string>|null */
+    public string|array|null $sender = null;
+
+    /** @var list<string>|null */
+    public ?array $fallbacks = null;
+
+    public bool $balanced = false;
 
     public function __construct(
         public readonly TextifyMessage $message,
@@ -47,17 +56,22 @@ class SendTextifyJob implements ShouldQueue
 
     public function handle(): void
     {
-        $response = $this->provider !== 'default'
-            ? Textify::via($this->provider)->send($this->message->to, $this->message->message, $this->message->from)
-            : Textify::send($this->message->to, $this->message->message, $this->message->from);
+        $textify = Textify::getFacadeRoot();
 
-        $fallback = config('textify.fallback');
-        $primary = $this->provider === 'default' ? config('textify.default') : $this->provider;
-
-        if ($response instanceof TextifyResponse && $response->getErrorCode() === TextifyResponse::ERROR_CONNECTION_FAILED
-            && is_string($fallback) && $fallback !== '' && $fallback !== $primary && $fallback !== 'default') {
-            $response = Textify::via($fallback)->send($this->message->to, $this->message->message, $this->message->from);
+        if (! $this->balanced && $this->provider !== 'default') {
+            $textify = $textify->via($this->provider);
         }
+
+        if ($this->fallbacks !== null) {
+            $textify = $textify->fallback($this->fallbacks);
+        }
+
+        $response = $textify->send(
+            [['to' => $this->message->to, 'message' => $this->message->message, 'metadata' => $this->message->metadata]],
+            null,
+            $this->sender ?? $this->message->from
+        );
+        $response = is_array($response) ? $response[0] : $response;
 
         if (! $response instanceof TextifyResponse || ! $response->isFailed()) {
             return;
@@ -67,14 +81,37 @@ class SendTextifyJob implements ShouldQueue
             "SMS to {$this->message->to} failed ({$response->getErrorCode()}): {$response->getErrorMessage()}",
             0,
             null,
-            $this->provider
+            $response->getProvider() ?? $this->provider
         );
 
-        if ($this->shouldRetry($response->getErrorCode())) {
+        if ($this->isRetryable($response)) {
             throw $exception;
         }
 
         $this->fail($exception);
+    }
+
+    private function isRetryable(TextifyResponse $response): bool
+    {
+        $maybeSent = [TextifyResponse::ERROR_TIMEOUT, 'UNCONFIRMED'];
+
+        if (in_array(FailureReason::fromResponse($response)?->value, $maybeSent, true)) {
+            return $this->shouldRetry(TextifyResponse::ERROR_TIMEOUT);
+        }
+
+        if ($this->shouldRetry($response->getErrorCode())) {
+            return true;
+        }
+
+        foreach ($response->getAttempts() as $attempt) {
+            $code = in_array($attempt['failure_reason'], $maybeSent, true) ? TextifyResponse::ERROR_TIMEOUT : $attempt['error_code'];
+
+            if ($this->shouldRetry($code)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function shouldRetry(?string $errorCode): bool
@@ -103,16 +140,22 @@ class SendTextifyJob implements ShouldQueue
 
     public function failed(\Throwable $exception): void
     {
+        $provider = $this->provider;
+
+        if (str_contains($provider, ',') && $exception instanceof TextifyException) {
+            $provider = $exception->getProvider() ?: $provider;
+        }
+
         // Log the failure
         logger()->error('Textify Job Failed', [
             'message_id' => $this->message->getId(),
             'to' => $this->message->to,
-            'provider' => $this->provider,
+            'provider' => $provider,
             'error' => SafeLog::redact($exception->getMessage()),
             'trace' => $exception->getTraceAsString(),
         ]);
 
         // Optionally dispatch a failed event
-        event(new TextifyJobFailed($this->message, $this->provider, $exception));
+        event(new TextifyJobFailed($this->message, $provider, $exception));
     }
 }
