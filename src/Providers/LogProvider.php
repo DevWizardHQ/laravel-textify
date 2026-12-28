@@ -39,7 +39,7 @@ class LogProvider extends BaseProvider
      */
     protected function sendRequest(TextifyMessage $message): array
     {
-        $channel = $this->config['channel'] ?? 'single';
+        $channel = ($this->config['channel'] ?? null) ?: 'single';
 
         Log::channel($channel)->info('SMS would be sent', [
             'to' => $message->to,

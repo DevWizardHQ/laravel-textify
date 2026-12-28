@@ -9,6 +9,7 @@ use DevWizard\Textify\Events\TextifySending;
 use DevWizard\Textify\Events\TextifySent;
 use DevWizard\Textify\Jobs\SendTextifyJob;
 use DevWizard\Textify\Providers\Bangladeshi\MimSmsProvider;
+use DevWizard\Textify\Providers\LogProvider;
 use GuzzleHttp\Client;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
@@ -156,4 +157,12 @@ it('keeps message text out of logged exception context', function () {
 
     expect($logged)->toHaveKeys(['Textify sending failed with exception', 'Textify Job Failed'])
         ->and(json_encode($logged))->not->toContain('SecretText');
+});
+
+it('logs a blank log provider channel to the default', function () {
+    config(['logging.channels.single' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
+
+    (new LogProvider(['channel' => '']))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect(loggingMessages('single'))->toContain('SMS would be sent');
 });
