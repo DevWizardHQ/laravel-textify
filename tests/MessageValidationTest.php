@@ -84,3 +84,29 @@ it('validates whitespace-only messages as empty', function () {
     expect($response->getErrorCode())->toBe('INVALID_MESSAGE_CONTENT');
     expect($response->getErrorMessage())->toContain('field is required');
 });
+
+it('counts characters, not bytes', function (int $max, bool $success) {
+    config(['textify.validation.message.max' => $max, 'textify.validation.message.min' => 1]);
+
+    $response = (new LogProvider([]))->send(TextifyMessage::create('01712345678', str_repeat('আ', 60)));
+
+    expect($response->isSuccessful())->toBe($success);
+})->with([[60, true], [59, false]]);
+
+it('applies the minimum length to characters', function () {
+    config(['textify.validation.message.min' => 5]);
+
+    $response = (new LogProvider([]))->send(TextifyMessage::create('01712345678', 'আমি'));
+
+    expect($response->getErrorMessage())->toContain('at least 5');
+});
+
+it('ignores a maximum length that is not a number', function (mixed $max) {
+    config(['textify.validation.message.max' => $max]);
+
+    expect((new LogProvider([]))->send(TextifyMessage::create('01712345678', 'Hello'))->isSuccessful())->toBeTrue();
+})->with(['', 'none', null]);
+
+it('sends the message "0"', function () {
+    expect((new LogProvider([]))->send(TextifyMessage::create('01712345678', '0'))->isSuccessful())->toBeTrue();
+});

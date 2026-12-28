@@ -177,3 +177,15 @@ it('gives the SDK HTTP client numbers', function (string $class) {
     TwilioProvider::class,
     NexmoProvider::class,
 ]);
+
+it('rebuilds the HTTP client after setConfig', function () {
+    $provider = new MockProvider(['timeout' => 30]);
+    $old = (new ReflectionProperty($provider, 'client'))->getValue($provider);
+
+    $provider->setConfig(['timeout' => '5']);
+    $client = (new ReflectionProperty($provider, 'client'))->getValue($provider);
+    $mock = envOptions($client);
+    $client->get('https://sms.test');
+
+    expect($client)->not->toBe($old)->and($mock->getLastOptions()['timeout'])->toBe(5);
+});

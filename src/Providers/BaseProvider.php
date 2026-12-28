@@ -145,6 +145,7 @@ abstract class BaseProvider implements TextifyProviderInterface
     public function send(TextifyMessage $message): TextifyResponse
     {
         $response = null;
+        $formattedMessage = $message;
 
         try {
             // Validate phone number
@@ -242,7 +243,7 @@ abstract class BaseProvider implements TextifyProviderInterface
             );
 
             // Track failed activity
-            $this->reportSafely(fn () => $this->activityTracker->trackFailed($message, $response, $this->getName()));
+            $this->reportSafely(fn () => $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName()));
 
             // Log exception for debugging
             SafeLog::write('error', 'Textify sending failed with exception', [
@@ -252,7 +253,7 @@ abstract class BaseProvider implements TextifyProviderInterface
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            $this->reportSafely(fn () => event(new TextifyFailed($message, $response, $this->getName(), $e)));
+            $this->reportSafely(fn () => event(new TextifyFailed($formattedMessage, $response, $this->getName(), $e)));
 
             return $response;
         }
@@ -385,6 +386,7 @@ abstract class BaseProvider implements TextifyProviderInterface
     {
         $this->config = array_merge($this->config, $config);
         $this->validateConfig();
+        $this->client = new Client($this->getClientConfig());
     }
 
     /**
@@ -433,7 +435,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         $trimmedMessage = trim($message);
 
         // Check if message is required but empty
-        if ($required && empty($trimmedMessage)) {
+        if ($required && $trimmedMessage === '') {
             return [
                 'valid' => false,
                 'error' => 'The message field is required.',
@@ -441,12 +443,12 @@ abstract class BaseProvider implements TextifyProviderInterface
         }
 
         // Skip length validation if message is empty and not required
-        if (! $required && empty($trimmedMessage)) {
+        if (! $required && $trimmedMessage === '') {
             return ['valid' => true];
         }
 
         // Check minimum length (combines empty check with min length)
-        if (strlen($trimmedMessage) < $minLength) {
+        if (mb_strlen($trimmedMessage) < $minLength) {
             return [
                 'valid' => false,
                 'error' => sprintf('The message must be at least %d characters.', $minLength),
@@ -454,7 +456,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         }
 
         // Check maximum length if specified
-        if ($maxLength !== null && strlen($trimmedMessage) > $maxLength) {
+        if (is_numeric($maxLength) && mb_strlen($trimmedMessage) > $maxLength) {
             return [
                 'valid' => false,
                 'error' => sprintf('The message may not be greater than %d characters.', $maxLength),

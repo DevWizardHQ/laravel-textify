@@ -7,6 +7,13 @@ use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Events\TextifyFailed;
 use DevWizard\Textify\Events\TextifySending;
 use DevWizard\Textify\Events\TextifySent;
+use DevWizard\Textify\Models\TextifyActivity;
+use DevWizard\Textify\Providers\Bangladeshi\MimSmsProvider;
+use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Request;
 use Illuminate\Support\Facades\Event;
 
 beforeEach(function () {
@@ -83,4 +90,32 @@ it('creates TextifyFailed event with correct properties', function () {
     expect($event->message)->toBe($message);
     expect($event->response)->toBe($response);
     expect($event->provider)->toBe('dhorola');
+});
+
+it('keeps one activity row and one message id for a failed request', function () {
+    config(['textify.activity_tracking' => ['enabled' => true, 'driver' => 'database']]);
+    (require __DIR__.'/../database/migrations/create_textify_table.php.stub')->up();
+
+    $provider = new MimSmsProvider(['username' => 'u', 'apikey' => 'k']);
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => HandlerStack::create(
+        new MockHandler([new ConnectException('cURL error 7: Failed to connect', new Request('POST', 'https://sms.test'))])
+    )]));
+
+    $provider->send(new TextifyMessage('01712345678', 'Hi'));
+
+    $ids = [];
+    Event::assertDispatched(TextifySending::class, function (TextifySending $event) use (&$ids) {
+        $ids[] = $event->message->getId();
+
+        return true;
+    });
+    Event::assertDispatched(TextifyFailed::class, function (TextifyFailed $event) use (&$ids) {
+        $ids[] = $event->message->getId();
+
+        return $event->message->to === '8801712345678';
+    });
+
+    expect(array_unique($ids))->toHaveCount(1)
+        ->and(TextifyActivity::count())->toBe(1)
+        ->and(TextifyActivity::first()->only(['message_id', 'to', 'status']))->toBe(['message_id' => $ids[0], 'to' => '8801712345678', 'status' => 'failed']);
 });
