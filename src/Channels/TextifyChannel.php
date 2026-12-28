@@ -8,7 +8,9 @@ use DevWizard\Textify\Contracts\TextifyManagerInterface;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Routing\RoutingConfig;
+use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Notifications\AnonymousNotifiable;
+use Illuminate\Notifications\Events\NotificationFailed;
 use Illuminate\Notifications\Notification;
 
 /**
@@ -94,11 +96,27 @@ class TextifyChannel
 
         $metadata = $this->getMetadata($textifyData);
 
-        if ($metadata === []) {
-            return $textifyInstance->send($phoneNumber, $message);
+        $response = $metadata === []
+            ? $textifyInstance->send($phoneNumber, $message)
+            : $textifyInstance->send([['to' => $phoneNumber, 'message' => $message, 'metadata' => $metadata]])[0];
+
+        if ($response->isFailed()) {
+            $this->reportFailure($notifiable, $notification, $response);
         }
 
-        return $textifyInstance->send([['to' => $phoneNumber, 'message' => $message, 'metadata' => $metadata]])[0];
+        return $response;
+    }
+
+    private function reportFailure(mixed $notifiable, Notification $notification, TextifyResponse $response): void
+    {
+        try {
+            event(new NotificationFailed($notifiable, $notification, 'textify', ['response' => $response]));
+        } catch (\Throwable $exception) {
+            // A throw here would retry a queued notification and could send the SMS twice.
+            SafeLog::write('error', 'Textify NotificationFailed listener threw', [
+                'exception' => $exception::class,
+            ]);
+        }
     }
 
     /**
