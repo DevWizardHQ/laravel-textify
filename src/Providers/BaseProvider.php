@@ -117,7 +117,7 @@ abstract class BaseProvider implements TextifyProviderInterface
     {
         $value = $this->config['verify_ssl'] ?? null;
 
-        if ($value === null || (is_string($value) && trim($value) === '')) {
+        if ($value === null || (is_string($value) && trim($value) === '') || (is_float($value) && is_nan($value))) {
             return true;
         }
 

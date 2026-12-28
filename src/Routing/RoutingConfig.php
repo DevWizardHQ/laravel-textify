@@ -227,7 +227,7 @@ final readonly class RoutingConfig
             return $default;
         }
 
-        $boolean = filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
+        $boolean = is_float($value) && is_nan($value) ? null : filter_var($value, FILTER_VALIDATE_BOOLEAN, FILTER_NULL_ON_FAILURE);
 
         if ($boolean === null) {
             $problems[] = "{$setting} is ".self::show($value).'; allowed: true or false. Using '.self::show($default).'.';

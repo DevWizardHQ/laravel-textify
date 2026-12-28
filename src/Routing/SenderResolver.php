@@ -26,7 +26,7 @@ final readonly class SenderResolver
     /** The trimmed name, or null when the value cannot be one. */
     public static function clean(mixed $name): ?string
     {
-        $name = is_string($name) || is_int($name) || is_float($name) ? trim((string) $name) : '';
+        $name = is_string($name) || is_int($name) || (is_float($name) && ! is_nan($name)) ? trim((string) $name) : '';
 
         return $name === '' ? null : $name;
     }
