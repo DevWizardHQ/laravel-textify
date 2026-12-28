@@ -281,3 +281,20 @@ it('stamps array messages in UTC', function () {
 
     expect(abs(strtotime(ArrayProvider::getMessages()[0]['sent_at']) - time()))->toBeLessThan(60);
 });
+
+it('reads a response serialized without the routing properties', function () {
+    $response = (new ReflectionClass(TextifyResponse::class))->newInstanceWithoutConstructor();
+
+    foreach (['success' => false, 'messageId' => null, 'errorMessage' => 'no', 'errorCode' => 'X', 'rawResponse' => [], 'cost' => null, 'status' => null] as $name => $value) {
+        (new ReflectionProperty(TextifyResponse::class, $name))->setValue($response, $value);
+    }
+
+    $old = unserialize(serialize($response));
+
+    expect($old->getProvider())->toBeNull()
+        ->and($old->getFailureReason())->toBeNull()
+        ->and($old->getAttempts())->toBe([])
+        ->and($old->toArray())->toMatchArray(['provider' => null, 'failureReason' => null, 'attempts' => []])
+        ->and($old->withFailureReason('TIMEOUT')->getFailureReason())->toBe('TIMEOUT')
+        ->and($old->withRouting('a', [])->getProvider())->toBe('a');
+});

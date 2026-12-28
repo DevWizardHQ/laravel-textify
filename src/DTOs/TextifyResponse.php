@@ -113,12 +113,12 @@ class TextifyResponse
 
     public function getProvider(): ?string
     {
-        return $this->provider;
+        return $this->provider ?? null;
     }
 
     public function getFailureReason(): ?string
     {
-        return $this->failureReason;
+        return $this->failureReason ?? null;
     }
 
     /**
@@ -126,12 +126,12 @@ class TextifyResponse
      */
     public function getAttempts(): array
     {
-        return $this->attempts;
+        return get_object_vars($this)['attempts'] ?? [];
     }
 
     public function withFailureReason(?string $reason): self
     {
-        return $this->copy($this->provider, $reason, $this->attempts);
+        return $this->copy($this->getProvider(), $reason, $this->getAttempts());
     }
 
     /**
@@ -139,7 +139,7 @@ class TextifyResponse
      */
     public function withRouting(?string $provider, array $attempts): self
     {
-        return $this->copy($provider, $this->failureReason, $attempts);
+        return $this->copy($provider, $this->getFailureReason(), $attempts);
     }
 
     private function copy(?string $provider, ?string $failureReason, array $attempts): self
@@ -173,9 +173,9 @@ class TextifyResponse
             'rawResponse' => $this->rawResponse,
             'cost' => $this->cost,
             'status' => $this->status,
-            'provider' => $this->provider,
-            'failureReason' => $this->failureReason,
-            'attempts' => $this->attempts,
+            'provider' => $this->getProvider(),
+            'failureReason' => $this->getFailureReason(),
+            'attempts' => $this->getAttempts(),
         ];
     }
 
