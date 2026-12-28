@@ -58,10 +58,11 @@ class AlphaSmsProvider extends BaseProvider
 
     protected function parseResponse(array $response): TextifyResponse
     {
-        // Check if the request was successful (error = 0 means success in Alpha SMS)
-        if (isset($response['error']) && (int) $response['error'] === 0) {
+        $error = $this->replyString($response['error'] ?? null);
+
+        if ($error === '0') {
             return TextifyResponse::success(
-                messageId: (string) ($response['data']['request_id'] ?? uniqid('alphasms_')),
+                messageId: $this->replyString($response['data']['request_id'] ?? null) ?? uniqid('alphasms_'),
                 status: 'sent',
                 cost: null, // Alpha SMS doesn't return cost in send response
                 rawResponse: [
@@ -72,8 +73,8 @@ class AlphaSmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: (string) ($response['error'] ?? 'unknown'),
-            errorMessage: $response['msg'] ?? 'Unknown error occurred',
+            errorCode: $error ?? 'unknown',
+            errorMessage: $this->replyString($response['msg'] ?? null) ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,

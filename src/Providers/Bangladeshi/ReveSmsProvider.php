@@ -71,9 +71,11 @@ class ReveSmsProvider extends BaseProvider
     protected function parseResponse(array $response): TextifyResponse
     {
         // REVE SMS returns Status "0" for success
-        if (isset($response['Status']) && (string) $response['Status'] === '0') {
+        $status = $this->replyString($response['Status'] ?? null);
+
+        if ($status === '0') {
             return TextifyResponse::success(
-                messageId: $response['Message_ID'] ?? uniqid($this->name.'_'),
+                messageId: $this->replyString($response['Message_ID'] ?? null) ?? uniqid($this->name.'_'),
                 status: 'sent',
                 cost: null, // REVE SMS doesn't return cost in response
                 rawResponse: [
@@ -95,8 +97,11 @@ class ReveSmsProvider extends BaseProvider
             '-59' => 'IP not allowed (ask the provider to whitelist your server IP)',
         ];
 
-        $errorCode = (string) ($response['Status'] ?? 'unknown');
-        $errorMessage = $errorMessages[$errorCode] ?? $response['StatusDescription'] ?? $response['Text'] ?? 'Unknown error occurred';
+        $errorCode = $status ?? 'unknown';
+        $errorMessage = $errorMessages[$errorCode]
+            ?? $this->replyString($response['StatusDescription'] ?? null)
+            ?? $this->replyString($response['Text'] ?? null)
+            ?? 'Unknown error occurred';
 
         return TextifyResponse::failed(
             errorCode: $errorCode,

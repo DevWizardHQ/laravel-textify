@@ -104,13 +104,14 @@ class BulkSmsBdProvider extends BaseProvider
      */
     protected function parseResponse(array $response): TextifyResponse
     {
-        // Parse BulkSMSBD response format
-        // Check if it's a plain text response
-        if (isset($response['response'])) {
-            $responseText = $response['response'];
+        $responseText = $this->replyString($response['response'] ?? null);
 
-            // BulkSMSBD returns success code 202 for successful SMS
-            if (str_contains($responseText, '202') || str_contains(strtolower($responseText), 'success')) {
+        if ($responseText !== null) {
+            preg_match('/^\D*(\d+)/', $responseText, $matches);
+            $code = $matches[1] ?? '';
+            $errorCode = preg_match('/^1\d{3}$/', $code) === 1 ? $code : null;
+
+            if ($code === '202' || ($errorCode === null && preg_match('/\bsuccess(ful|fully)?\b/i', $responseText) === 1)) {
                 return TextifyResponse::success(
                     messageId: uniqid('bulksmsbd_'),
                     status: 'sent',
@@ -118,44 +119,38 @@ class BulkSmsBdProvider extends BaseProvider
                 );
             }
 
-            // Check for specific error codes from documentation
-            $errorCode = null;
-            $errorMessage = $responseText;
-
-            // Extract error code if present
-            if (preg_match('/(\d{4})/', $responseText, $matches)) {
-                $errorCode = $matches[1];
-                // Map error codes to messages based on documentation
-                $errorMessages = [
-                    '1002' => 'Sender id not correct/sender id is disabled',
-                    '1003' => 'Please Required all fields/Contact Your System Administrator',
-                    '1005' => 'Internal Error',
-                    '1006' => 'Balance Validity Not Available',
-                    '1007' => 'Balance Insufficient',
-                    '1011' => 'User Id not found',
-                ];
-                $errorMessage = $errorMessages[$errorCode] ?? $responseText;
-            }
+            $errorMessages = [
+                '1002' => 'Sender id not correct/sender id is disabled',
+                '1003' => 'Please Required all fields/Contact Your System Administrator',
+                '1005' => 'Internal Error',
+                '1006' => 'Balance Validity Not Available',
+                '1007' => 'Balance Insufficient',
+                '1011' => 'User Id not found',
+            ];
 
             return TextifyResponse::failed(
-                errorMessage: $errorMessage,
+                errorMessage: $errorMessages[$errorCode] ?? $responseText,
                 errorCode: $errorCode ?? 'UNKNOWN_ERROR',
                 rawResponse: $response
             );
         }
 
         // Fallback for JSON response format
-        if (isset($response['status_code']) && (string) $response['status_code'] === '202') {
+        $statusCode = $this->replyString($response['status_code'] ?? null);
+
+        if ($statusCode === '202') {
             return TextifyResponse::success(
-                messageId: $response['message_id'] ?? uniqid('bulksmsbd_'),
+                messageId: $this->replyString($response['message_id'] ?? null) ?? uniqid('bulksmsbd_'),
                 status: 'sent',
                 rawResponse: $response
             );
         }
 
         return TextifyResponse::failed(
-            errorMessage: $response['error'] ?? $response['message'] ?? 'Unknown error occurred',
-            errorCode: (string) ($response['status_code'] ?? $response['code'] ?? 'UNKNOWN_ERROR'),
+            errorMessage: $this->replyString($response['error'] ?? null)
+                ?? $this->replyString($response['message'] ?? null)
+                ?? 'Unknown error occurred',
+            errorCode: $statusCode ?? $this->replyString($response['code'] ?? null) ?? 'UNKNOWN_ERROR',
             rawResponse: $response
         );
     }

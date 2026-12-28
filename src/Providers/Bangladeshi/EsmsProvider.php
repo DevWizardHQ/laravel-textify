@@ -57,9 +57,11 @@ class EsmsProvider extends BaseProvider
     {
         if (isset($response['status']) && $response['status'] === 'success') {
             return TextifyResponse::success(
-                messageId: $response['data']['message_id'] ?? $response['data']['uid'] ?? uniqid('esms_'),
+                messageId: $this->replyString($response['data']['message_id'] ?? null)
+                    ?? $this->replyString($response['data']['uid'] ?? null)
+                    ?? uniqid('esms_'),
                 status: 'sent',
-                cost: $response['data']['cost'] ?? null,
+                cost: is_numeric($response['data']['cost'] ?? null) ? (float) $response['data']['cost'] : null,
                 rawResponse: [
                     'provider' => $this->name,
                     'response' => $response,
@@ -68,8 +70,8 @@ class EsmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: (string) ($response['error_code'] ?? 'unknown'),
-            errorMessage: $response['message'] ?? 'Unknown error occurred',
+            errorCode: $this->replyString($response['error_code'] ?? null) ?? 'unknown',
+            errorMessage: $this->replyString($response['message'] ?? null) ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,

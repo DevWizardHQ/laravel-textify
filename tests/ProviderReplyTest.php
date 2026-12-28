@@ -135,3 +135,47 @@ it('honours connect_timeout', function (string $class) {
     expect($connectTimeout(['connect_timeout' => 4]))->toBe(4)
         ->and($connectTimeout([]))->toBe(10);
 })->with(bdClasses());
+
+it('reads a success reply with any scalar type', function (string $class, string $body, ?string $messageId, ?float $cost) {
+    $response = bdProvider($class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isSuccessful())->toBeTrue()->and($response->getCost())->toBe($cost);
+
+    if ($messageId !== null) {
+        expect($response->getMessageId())->toBe($messageId);
+    }
+})->with([
+    'alpha integer error' => [AlphaSmsProvider::class, '{"error":0,"data":{"request_id":7}}', '7', null],
+    'alpha string error' => [AlphaSmsProvider::class, '{"error":"0"}', null, null],
+    'reve integer id' => [ReveSmsProvider::class, '{"Status":"0","Message_ID":123}', '123', null],
+    'mimsms integer id' => [MimSmsProvider::class, '{"statusCode":"200","status":"Success","trxnId":456}', '456', null],
+    'bulksmsbd integer id' => [BulkSmsBdProvider::class, '{"status_code":202,"message_id":789}', '789', null],
+    'esms integer id and string cost' => [EsmsProvider::class, '{"status":"success","data":{"message_id":12,"cost":"0.35"}}', '12', 0.35],
+    'esms integer uid and unreadable cost' => [EsmsProvider::class, '{"status":"success","data":{"uid":13,"cost":"free"}}', '13', null],
+    'bulksmsbd code' => [BulkSmsBdProvider::class, '202', null, null],
+    'bulksmsbd words and code' => [BulkSmsBdProvider::class, 'SMS Submitted Successfully 202', null, null],
+    'bulksmsbd words' => [BulkSmsBdProvider::class, 'Submitted successfully', null, null],
+]);
+
+it('does not take an error reply for a success', function (string $class, string $body, string $code, ?string $reason) {
+    $response = bdProvider($class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isFailed())->toBeTrue()
+        ->and($response->getErrorCode())->toBe($code)
+        ->and($response->getFailureReason())->toBe($reason);
+})->with([
+    'alpha text error' => [AlphaSmsProvider::class, '{"error":"Invalid API key"}', 'Invalid API key', null],
+    'alpha empty error' => [AlphaSmsProvider::class, '{"error":""}', '', null],
+    'bulksmsbd balance with 202' => [BulkSmsBdProvider::class, '1007 balance 202.50', '1007', 'INSUFFICIENT_BALANCE'],
+    'bulksmsbd code with unsuccessful' => [BulkSmsBdProvider::class, '1005 unsuccessful', '1005', 'SERVER_ERROR'],
+    'bulksmsbd unsuccessful' => [BulkSmsBdProvider::class, 'unsuccessful', 'UNKNOWN_ERROR', null],
+    'bulksmsbd date' => [BulkSmsBdProvider::class, 'error on 2026-12-28', 'UNKNOWN_ERROR', null],
+    'bulksmsbd unlisted code' => [BulkSmsBdProvider::class, '1003 error', '1003', null],
+    'dhorola unlisted code' => [DhorolaSmsProvider::class, '{"response":[{"status":999}]}', '999', null],
+    'alpha integer message' => [AlphaSmsProvider::class, '{"error":405,"msg":5}', '405', null],
+    'reve array description' => [ReveSmsProvider::class, '{"Status":"1","StatusDescription":["x"]}', '1', null],
+    'mimsms integer result' => [MimSmsProvider::class, '{"statusCode":"999","responseResult":5}', '999', null],
+    'esms array message' => [EsmsProvider::class, '{"status":"error","message":["x"],"error_code":["y"]}', 'unknown', null],
+    'bulksmsbd array error' => [BulkSmsBdProvider::class, '{"error":["x"],"status_code":1001}', '1001', null],
+    'dhorola array status' => [DhorolaSmsProvider::class, '{"response":[{"status":["x"]}]}', 'UNKNOWN_ERROR', null],
+]);

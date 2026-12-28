@@ -283,6 +283,11 @@ abstract class BaseProvider implements TextifyProviderInterface
         return $decoded;
     }
 
+    protected function replyString(mixed $value): ?string
+    {
+        return is_scalar($value) ? (string) $value : null;
+    }
+
     private function withResolvedReason(TextifyResponse $response): TextifyResponse
     {
         $code = $response->getErrorCode() ?? '';

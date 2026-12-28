@@ -106,17 +106,19 @@ class DhorolaSmsProvider extends BaseProvider
         if (isset($response['response']) && is_array($response['response'])) {
             $firstResponse = $response['response'][0] ?? null;
 
-            if ($firstResponse && isset($firstResponse['status']) && (string) $firstResponse['status'] === '0') {
+            $status = $this->replyString($firstResponse['status'] ?? null);
+
+            if ($status === '0') {
                 return TextifyResponse::success(
-                    messageId: (string) ($firstResponse['id'] ?? uniqid('dhorola_')),
+                    messageId: $this->replyString($firstResponse['id'] ?? null) ?? uniqid('dhorola_'),
                     status: 'sent',
                     rawResponse: $response
                 );
             }
 
             // Handle error response with status codes
-            if ($firstResponse && isset($firstResponse['status'])) {
-                $errorCode = (string) $firstResponse['status'];
+            if ($status !== null) {
+                $errorCode = $status;
                 $errorMessage = $this->getErrorMessage($errorCode);
 
                 return TextifyResponse::failed(

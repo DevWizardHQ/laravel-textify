@@ -64,11 +64,11 @@ class MimSmsProvider extends BaseProvider
     protected function parseResponse(array $response): TextifyResponse
     {
         if (
-            isset($response['statusCode']) && (string) $response['statusCode'] === '200' &&
+            $this->replyString($response['statusCode'] ?? null) === '200' &&
             isset($response['status']) && $response['status'] === 'Success'
         ) {
             return TextifyResponse::success(
-                messageId: $response['trxnId'] ?? uniqid('mimsms_'),
+                messageId: $this->replyString($response['trxnId'] ?? null) ?? uniqid('mimsms_'),
                 status: 'sent',
                 cost: null, // MiMSMS doesn't return cost in response
                 rawResponse: [
@@ -79,8 +79,10 @@ class MimSmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: (string) ($response['statusCode'] ?? 'unknown'),
-            errorMessage: $response['responseResult'] ?? $response['status'] ?? 'Unknown error occurred',
+            errorCode: $this->replyString($response['statusCode'] ?? null) ?? 'unknown',
+            errorMessage: $this->replyString($response['responseResult'] ?? null)
+                ?? $this->replyString($response['status'] ?? null)
+                ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,
