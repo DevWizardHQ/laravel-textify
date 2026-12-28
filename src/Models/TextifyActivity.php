@@ -52,6 +52,16 @@ class TextifyActivity extends Model
         'updated_at' => 'datetime',
     ];
 
+    public static function mergeStatus(string $messageId, string $status, array $metadata): void
+    {
+        foreach (static::query()->where('message_id', $messageId)->get() as $activity) {
+            $activity->fill([
+                'status' => $status,
+                'metadata' => array_replace($activity->getAttribute('metadata') ?? [], $metadata),
+            ])->save();
+        }
+    }
+
     // Scopes for easy querying
     public function scopeSuccessful(Builder $query): Builder
     {

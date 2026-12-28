@@ -9,7 +9,6 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Models\TextifyActivity;
 use Exception;
-use Illuminate\Support\Facades\DB;
 
 class DatabaseLogger implements TextifyLoggerInterface
 {
@@ -58,12 +57,7 @@ class DatabaseLogger implements TextifyLoggerInterface
     public function updateStatus(string $messageId, string $status, array $metadata = []): void
     {
         try {
-            TextifyActivity::where('message_id', $messageId)
-                ->update([
-                    'status' => $status,
-                    'metadata' => DB::raw("JSON_MERGE_PATCH(COALESCE(metadata, '{}'), '".json_encode($metadata)."')"),
-                    'updated_at' => now(),
-                ]);
+            TextifyActivity::mergeStatus($messageId, $status, $metadata);
         } catch (Exception $e) {
             logger()->error('Failed to update SMS status in database: '.$e->getMessage(), [
                 'message_id' => $messageId,
