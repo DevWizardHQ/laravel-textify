@@ -147,12 +147,13 @@ class BulkSmsBdProvider extends BaseProvider
             preg_match('/^\D*(\d+)/', $responseText, $anyNumber);
             preg_match('/^(?:(?:error|code)[\s:]*)*(1\d{3})\b/i', $responseText, $leading);
 
-            $negative = preg_match('/\b(not(?! reply)|no(?!\W*\d)|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied|cannot|never|without|false|none)\b/i', $responseText) === 1;
+            $negative = preg_match('/\b(not(?! reply)|no(?!\W*\d)|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied)\b/i', $responseText) === 1;
+            $doubtful = preg_match('/\b(cannot|never|without success|false|none)\b/i', $responseText) === 1;
             $claimsSent = preg_match('/(?<!not )(?<!no )(?<!not be )(?<!not been )\b(success(ful(ly)?)?|submitted|sent|accepted|queued|delivered)\b/i', $responseText) === 1;
             $errorCode = $claimsSent ? null : ($leading[1] ?? null);
 
             $accepted = preg_match('/^202\b/', $responseText) === 1
-                || (! $negative && (($anyNumber[1] ?? '') === '202'
+                || (! $negative && ! $doubtful && (($anyNumber[1] ?? '') === '202'
                     || (! isset($leading[1]) && preg_match('/\bsuccess(ful|fully)?\b/i', $responseText) === 1)));
 
             if ($accepted) {
@@ -184,18 +185,23 @@ class BulkSmsBdProvider extends BaseProvider
             );
         }
 
+        $message = $this->errorText($response['error_message'] ?? null)
+            ?? $this->replyString($response['error'] ?? null)
+            ?? $this->replyString($response['message'] ?? null)
+            ?? self::ERROR_MESSAGES[$statusCode ?? '']
+            ?? 'Unknown error occurred';
+        $code = $statusCode ?? $this->replyString($response['code'] ?? null) ?? 'UNKNOWN_ERROR';
+
         return TextifyResponse::failed(
-            errorMessage: $this->errorText($response['error_message'] ?? null)
-                ?? $this->replyString($response['error'] ?? null)
-                ?? $this->replyString($response['message'] ?? null)
-                ?? self::ERROR_MESSAGES[$statusCode ?? '']
-                ?? 'Unknown error occurred',
-            errorCode: $statusCode ?? $this->replyString($response['code'] ?? null) ?? 'UNKNOWN_ERROR',
+            errorMessage: $message,
+            errorCode: $code,
             rawResponse: $response,
-            failureReason: $this->rejectionReason(
-                $this->replyString($response['response_code'] ?? null),
-                $this->errorText($response['error_message'] ?? null) ?? ''
-            )?->value
+            failureReason: $code === '1005' && $this->saysStatusUnknown($message)
+                ? FailureReason::Unconfirmed->value
+                : $this->rejectionReason(
+                    $this->replyString($response['response_code'] ?? null),
+                    $this->errorText($response['error_message'] ?? null) ?? ''
+                )?->value
         );
     }
 

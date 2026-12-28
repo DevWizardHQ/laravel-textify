@@ -485,6 +485,7 @@ it('keeps an accepted BulkSMSBD text a success', function (string $text) {
     expect($response->isSuccessful())->toBeTrue();
 })->with([
     'units left' => ['SMS submitted successfully. 1500 units left'],
+    'without masking' => ['SMS sent successfully without masking'],
     'balance like a code' => ['SMS submitted successfully. Balance 1018'],
     'unit used' => ['SMS submitted successfully. 1 unit used'],
     'until' => ['SMS submitted successfully, valid until 2027'],
@@ -531,14 +532,23 @@ it('reads a BulkSMSBD text rejection only when the SMS certainly did not go out'
     'success none' => ['Success: none', 'UNKNOWN_ERROR', null],
     'server error with unknown status' => ['1005 error: status unknown', '1005', 'UNCONFIRMED'],
     'unknown status only' => ['1005 status unknown', '1005', 'UNCONFIRMED'],
+    'without masking' => ['1040 SMS processed without masking', '1040', null],
+    'none pending' => ['1040 messages in process, none pending', '1040', null],
+    'cannot be delivered' => ['1040 cannot be delivered', '1040', null],
 ]);
 
-it('reads BulkSMSBD code 1005 with an unknown status as unconfirmed', function () {
-    $body = json_encode(['response_code' => 1005, 'error_message' => 'Status unknown']);
+it('reads BulkSMSBD code 1005 with an unknown status as unconfirmed', function (array $reply) {
+    $body = json_encode($reply);
     $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
 
     expect($response->getFailureReason())->toBe('UNCONFIRMED');
-});
+})->with([
+    'error_message' => [['response_code' => 1005, 'error_message' => 'Status unknown']],
+    'message' => [['response_code' => 1005, 'message' => 'Status unknown']],
+    'error' => [['response_code' => 1005, 'error' => 'Status unknown']],
+    'status_code' => [['status_code' => 1005, 'error_message' => 'Status unknown']],
+    'code' => [['code' => 1005, 'message' => 'Status unknown']],
+]);
 
 it('reads an unlisted BulkSMSBD JSON code by its text', function (string $text, ?string $reason) {
     $body = json_encode(['response_code' => 1040, 'error_message' => $text]);
