@@ -271,26 +271,28 @@ Activate this skill when:
     ```php
     use DevWizard\Textify\Providers\ArrayProvider;
 
-    // In test setup or phpunit.xml
-    // TEXTIFY_PROVIDER=array
+    // In phpunit.xml: TEXTIFY_PROVIDER=array
 
-    public function test_otp_is_sent(): void
+    class OtpTest extends TestCase
     {
-        ArrayProvider::clearMessages();
+        public function test_otp_is_sent(): void
+        {
+            ArrayProvider::clearMessages();
 
-        // Trigger the action that sends SMS
-        $this->post('/send-otp', ['phone' => '01712345678']);
+            // Trigger the action that sends SMS
+            $this->post('/send-otp', ['phone' => '01712345678']);
 
-        $messages = ArrayProvider::getMessages();
-        $this->assertCount(1, $messages);
-        $this->assertStringContainsString('OTP', $messages[0]['message']);
-        $this->assertEquals('01712345678', $messages[0]['to']);
-    }
+            $messages = ArrayProvider::getMessages();
+            $this->assertCount(1, $messages);
+            $this->assertStringContainsString('OTP', $messages[0]['message']);
+            $this->assertEquals('01712345678', $messages[0]['to']);
+        }
 
-    protected function tearDown(): void
-    {
-        ArrayProvider::clearMessages();
-        parent::tearDown();
+        protected function tearDown(): void
+        {
+            ArrayProvider::clearMessages();
+            parent::tearDown();
+        }
     }
     ```
 
@@ -533,6 +535,6 @@ php artisan textify:prune --days=45                          # Delete old activi
 | Hardcoding `Textify::via('dhorola')` everywhere | Set `TEXTIFY_PROVIDER` in `.env`, use default |
 | Running real SMS in tests | Set `TEXTIFY_PROVIDER=array` and leave real provider keys empty (`via()` and `->driver()` skip the default) |
 | Not checking `$response->isSuccessful()` | ALWAYS check response and handle failures |
-| Manual phone number formatting | Providers auto-format — pass raw numbers |
+| Manual phone number formatting | Bangladeshi providers format numbers themselves; Twilio and Vonage need `+880...` |
 | Using `Textify::send()` in Notification classes | Use `toTextify()` returning `TextifyMessage` |
 | Not clearing `ArrayProvider::clearMessages()` between tests | ALWAYS clear in `tearDown()` |

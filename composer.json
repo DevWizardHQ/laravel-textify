@@ -25,7 +25,6 @@
         "alpha-sms",
         "messaging",
         "notifications",
-        "enterprise-sms",
         "sms-fallback",
         "sms-queue",
         "activity-tracking",

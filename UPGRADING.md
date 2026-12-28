@@ -23,7 +23,7 @@ A published config keeps its own values, so also read sections 1, 5 and 6.
 3. In that file and in `.env`, check every `VERIFY_SSL` value and base URL.
 4. Restart your queue workers.
 5. Run `php artisan textify:routing` and fix what it reports.
-6. Send one real test SMS from each provider you use: `php artisan textify:test`.
+6. Send one real test SMS from each provider you use: `php artisan textify:test --driver=NAME`.
 
 The changes below are ordered by how likely they are to affect your app.
 
@@ -40,6 +40,9 @@ The changes below are ordered by how likely they are to affect your app.
 -   Change `'log_channel' => env('TEXTIFY_LOG_CHANNEL', 'stack')` to `env('TEXTIFY_LOG_CHANNEL')`, or logs go to `stack`.
 -   Add `timeout` and `connect_timeout` to the `twilio` entry, or `TWILIO_TIMEOUT` and `TWILIO_CONNECT_TIMEOUT` do nothing.
 -   Copy the new `routing`, `senders` and `missing_sender` sections if you want to edit them.
+-   A config published before v1.10 has no `retention_days` in `activity_tracking`. Add
+    `'retention_days' => env('TEXTIFY_ACTIVITY_RETENTION_DAYS', 90),` or `textify:prune` deletes nothing unless you pass
+    `--days`.
 
 ## 2. `send()` and notifications now use the fallback
 
@@ -74,7 +77,8 @@ main gateway's failure is in `$response->getAttempts()`. `php artisan textify:ro
 A mistyped `TEXTIFY_PROVIDER` next to only `log` or `array` now throws, or uses a real fallback provider. It no longer
 sends through `log` or `array`.
 
-A throttled Vonage SMS fails at once with `RATE_LIMIT_EXCEEDED`. It is not resent.
+A throttled Vonage SMS fails at once and is not resent. Its failure reason is `RATE_LIMIT_EXCEEDED` and its error code is
+`PROVIDER_ERROR`.
 
 ## 4. `via()` may move on to another provider
 
