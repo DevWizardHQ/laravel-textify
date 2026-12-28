@@ -145,10 +145,10 @@ class BulkSmsBdProvider extends BaseProvider
 
         if ($responseText !== null) {
             preg_match('/^\D*(\d+)/', $responseText, $anyNumber);
-            preg_match('/^(?:(?:error|code)\s*:\s*)*(1\d{3})\b/i', $responseText, $leading);
+            preg_match('/^(?:(?:error|code)[\s:]*)*(1\d{3})\b/i', $responseText, $leading);
 
-            $negative = preg_match('/\b(not|no|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied)\b/i', $responseText) === 1;
-            $claimsSent = preg_match('/(?<!not )(?<!no )(?<!not be )(?<!not been )\b(success(ful(ly)?)?|submitted)\b/i', $responseText) === 1;
+            $negative = preg_match('/\b(not(?! reply)|no(?!\W*\d)|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied)\b/i', $responseText) === 1;
+            $claimsSent = preg_match('/(?<!not )(?<!no )(?<!not be )(?<!not been )\b(success(ful(ly)?)?|submitted|sent|accepted|queued|delivered)\b/i', $responseText) === 1;
             $errorCode = $claimsSent ? null : ($leading[1] ?? null);
 
             $accepted = preg_match('/^202\b/', $responseText) === 1
@@ -203,8 +203,14 @@ class BulkSmsBdProvider extends BaseProvider
             return null;
         }
 
-        return $this->errorReasons()[$code]
-            ?? ($this->saysStatusUnknown($text) ? null : $this->serverFailure(null, $text) ?? FailureReason::ProviderError);
+        $listed = $this->errorReasons()[$code] ?? null;
+
+        return match (true) {
+            $listed === FailureReason::ServerError => $this->serverFailure(null, $text) ?? $listed,
+            $listed !== null => $listed,
+            $this->saysStatusUnknown($text) => null,
+            default => $this->serverFailure(null, $text) ?? FailureReason::ProviderError,
+        };
     }
 
     private function errorText(mixed $value): ?string

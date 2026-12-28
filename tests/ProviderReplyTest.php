@@ -237,6 +237,9 @@ it('reads MiMSMS rejection text without guessing', function (string $code, strin
     expect($response->isFailed())->toBeTrue()->and($response->getFailureReason())->toBe($reason);
 })->with([
     'unauthorized sender' => ['206', 'Unauthorized sender ID', 'SENDER_REJECTED'],
+    'credit card' => ['206', 'No credit card offers allowed in message', 'PROVIDER_ERROR'],
+    'unit price' => ['206', 'No unit price for this operator', 'PROVIDER_ERROR'],
+    'units exceeded' => ['206', 'SMS units exceeded', 'PROVIDER_ERROR'],
     'sender before mobile' => ['206', 'Invalid sender for this mobile operator', 'SENDER_REJECTED'],
     'too many units' => ['206', 'Message exceeds 5 SMS units', 'PROVIDER_ERROR'],
     'blocked word' => ['206', 'blocked word: credit', 'PROVIDER_ERROR'],
@@ -259,6 +262,9 @@ it('reads eSMS rejection text without guessing', function (array $reply, ?string
     expect($response->isFailed())->toBeTrue()->and($response->getFailureReason())->toBe($reason);
 })->with([
     'unauthorized sender' => [['message' => 'Unauthorized sender ID'], 'PROVIDER_ERROR'],
+    'credit card' => [['message' => 'No credit card offers allowed in message'], 'PROVIDER_ERROR'],
+    'unit price' => [['message' => 'No unit price for this operator'], 'PROVIDER_ERROR'],
+    'units exceeded' => [['message' => 'SMS units exceeded'], 'PROVIDER_ERROR'],
     'too many units' => [['message' => 'Message exceeds 5 SMS units'], 'PROVIDER_ERROR'],
     'blocked word' => [['message' => 'blocked word: credit'], 'PROVIDER_ERROR'],
     'not charged' => [['message' => 'Invalid recipient, your balance was not charged'], 'PROVIDER_ERROR'],
@@ -483,6 +489,10 @@ it('keeps an accepted BulkSMSBD text a success', function (string $text) {
     'unit used' => ['SMS submitted successfully. 1 unit used'],
     'until' => ['SMS submitted successfully, valid until 2027'],
     'code 202 first' => ['202 SMS submitted, do not reply'],
+    'accepted with do not reply' => ['SMS submitted successfully. ID 1500. Do not reply'],
+    'do not reply' => ['Submitted successfully. Do not reply'],
+    'ref no' => ['Submitted successfully, ref no 5'],
+    'ref no with a code' => ['Submitted successfully, ref no. 1007'],
 ]);
 
 it('reads a BulkSMSBD text rejection only when the SMS certainly did not go out', function (string $text, string $code, ?string $reason) {
@@ -492,7 +502,18 @@ it('reads a BulkSMSBD text rejection only when the SMS certainly did not go out'
         ->and($response->getErrorCode())->toBe($code)
         ->and($response->getFailureReason())->toBe($reason);
 })->with([
-    'accepted with do not reply' => ['SMS submitted successfully. ID 1500. Do not reply', 'UNKNOWN_ERROR', null],
+    'sent' => ['1500 SMS sent, do not reply', 'UNKNOWN_ERROR', null],
+    'queued' => ['1234 queued, do not reply', 'UNKNOWN_ERROR', null],
+    'listed code sent' => ['1007 SMS sent', 'UNKNOWN_ERROR', null],
+    'listed code accepted' => ['1018 message accepted', 'UNKNOWN_ERROR', null],
+    'listed code delivered' => ['1007 delivered', 'UNKNOWN_ERROR', null],
+    'not sent' => ['1002 not sent', '1002', 'SENDER_REJECTED'],
+    'no SMS' => ['No SMS submitted successfully', 'UNKNOWN_ERROR', null],
+    'success no' => ['Success: no', 'UNKNOWN_ERROR', null],
+    'prefix without colon' => ['Error 1007', '1007', 'INSUFFICIENT_BALANCE'],
+    'prefix two words' => ['Error Code: 1007', '1007', 'INSUFFICIENT_BALANCE'],
+    'prefix lower case' => ['error code 1007', '1007', 'INSUFFICIENT_BALANCE'],
+    'listed server code timeout' => ['1005 error: request timed out', '1005', 'TIMEOUT'],
     'listed code claiming success' => ['1018 SMS submitted successfully', 'UNKNOWN_ERROR', null],
     'listed code claiming submission' => ['1007 SMS submitted', 'UNKNOWN_ERROR', null],
     'code later in the text' => ['Failed, reference 1007', 'UNKNOWN_ERROR', null],
@@ -514,6 +535,13 @@ it('reads an unlisted BulkSMSBD JSON code by its text', function (string $text, 
     ['Gateway timeout', 'TIMEOUT'],
     ['SMS status unknown', null],
 ]);
+
+it('reads a BulkSMSBD JSON 1005 timeout as a timeout', function () {
+    $body = '{"response_code":1005,"error_message":"Request timed out"}';
+    $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->getFailureReason())->toBe('TIMEOUT');
+});
 
 it('keeps the BulkSMSBD POST body across a redirect', function (Closure $call) {
     $history = [];

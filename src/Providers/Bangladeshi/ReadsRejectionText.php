@@ -25,11 +25,14 @@ trait ReadsRejectionText
     private function saysBalanceShortage(string $text): bool
     {
         $short = '(?:insufficient|not enough|not sufficient|not have (?:enough|sufficient)|low|no)';
-        $unit = '(?:balance|credits?|units?)';
+        $funds = '(?:balance|credits?(?!\s+card))';
+        $unit = "(?:$funds|units?(?!\s+price))";
         $spent = '(?:exceeded|expired)';
+        $is = '(?:[\s:]+(?:is|are|was|has|have|been))*[\s:]+';
 
         return preg_match("/\\b$short\\s+(?:(?:account|sms|your|the)\\s+)*$unit\\b/i", $text) === 1
-            || preg_match("/\\b$unit(?:[\\s:]+(?:is|are|was|has|have|been))*[\\s:]+(?:insufficient|not enough|not sufficient|low|$spent)\\b/i", $text) === 1
+            || preg_match("/\\b$unit$is(?:insufficient|not enough|not sufficient|low|expired)\\b/i", $text) === 1
+            || preg_match("/\\b$funds{$is}exceeded\\b/i", $text) === 1
             || preg_match("/\\b$spent\\s+(?:your\\s+)?balance\\b/i", $text) === 1;
     }
 }
