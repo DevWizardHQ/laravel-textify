@@ -265,7 +265,7 @@ abstract class BaseProvider implements TextifyProviderInterface
             return false;
         }
 
-        foreach (['Connection timed out', 'Connection timeout', 'Connection time-out', 'Resolving timed out', 'name lookup timed out', 'Proxy CONNECT aborted due to timeout'] as $connectPhase) {
+        foreach (['Failed to connect', 'Connection timed out', 'Connection timeout', 'Connection time-out', 'Resolving timed out', 'name lookup timed out', 'Proxy CONNECT aborted due to timeout'] as $connectPhase) {
             if (stripos($message, $connectPhase) !== false) {
                 return false;
             }

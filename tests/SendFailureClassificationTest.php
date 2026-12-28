@@ -37,6 +37,7 @@ it('classifies transport failures by whether the SMS may have been sent', functi
 })->with([
     'host not resolved' => [fn ($request) => new ConnectException('cURL error 6: Could not resolve host: sms.test', $request), TextifyResponse::ERROR_CONNECTION_FAILED],
     'connect timeout' => [fn ($request) => new ConnectException('cURL error 28: Connection timed out after 10001 milliseconds', $request), TextifyResponse::ERROR_CONNECTION_FAILED],
+    'connect timeout (curl 8)' => [fn ($request) => new ConnectException('cURL error 28: Failed to connect to smpp.test port 7790 after 10000 ms: Timeout was reached', $request), TextifyResponse::ERROR_CONNECTION_FAILED],
     'response timeout (Guzzle 7)' => [fn ($request) => new ConnectException('cURL error 28: Operation timed out after 30001 milliseconds with 0 bytes received', $request), TextifyResponse::ERROR_TIMEOUT],
     'empty reply' => [fn ($request) => new RequestException('cURL error 52: Empty reply from server', $request), TextifyResponse::ERROR_TIMEOUT],
     'service unavailable' => [fn ($request) => new ServerException('503', $request, new Response(503)), TextifyResponse::ERROR_SERVER_ERROR],
