@@ -34,6 +34,11 @@ function loggingSendAll(): array
     return array_map(fn ($response) => $response->isSuccessful(), $responses);
 }
 
+function loggingThrow(string $text): never
+{
+    throw new RuntimeException('boom');
+}
+
 function loggingChannel(): void
 {
     config(['logging.channels.sms' => ['driver' => 'monolog', 'handler' => TestHandler::class]]);
@@ -121,4 +126,34 @@ it('sends even when the log channel is unknown', function () {
     config(['textify.logging.log_channel' => 'no-such-channel', 'logging.channels.emergency.path' => sys_get_temp_dir().'/textify-emergency.log']);
 
     expect(loggingSendAll())->toBe([true, false, false]);
+});
+
+it('keeps message text out of logged exception context', function () {
+    $previous = ini_set('zend.exception_ignore_args', '0');
+    $logged = [];
+    Log::shouldReceive('log')->andReturnUsing(function (string $level, string $message, array $context) use (&$logged) {
+        $logged[$message] = $context;
+    });
+    $provider = new class(['username' => 'u', 'apikey' => 'k']) extends MimSmsProvider
+    {
+        protected function sendRequest(TextifyMessage $message): array
+        {
+            loggingThrow($message->message);
+        }
+    };
+
+    try {
+        $provider->send(new TextifyMessage('01712345678', 'SecretText'));
+
+        try {
+            loggingThrow('SecretText');
+        } catch (RuntimeException $exception) {
+            (new SendTextifyJob(new TextifyMessage('01712345678', 'SecretText'), 'mimsms'))->failed($exception);
+        }
+    } finally {
+        ini_set('zend.exception_ignore_args', (string) $previous);
+    }
+
+    expect($logged)->toHaveKeys(['Textify sending failed with exception', 'Textify Job Failed'])
+        ->and(json_encode($logged))->not->toContain('SecretText');
 });

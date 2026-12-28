@@ -171,7 +171,6 @@ class SendTextifyJob implements ShouldQueue
             'to' => $this->message->to,
             'provider' => $provider,
             'error' => SafeLog::redact($exception->getMessage()),
-            'trace' => $exception->getTraceAsString(),
         ]);
 
         if (Flag::on('textify.events.enabled')) {

@@ -250,7 +250,6 @@ abstract class BaseProvider implements TextifyProviderInterface
                     'provider' => $this->getName(),
                     'to' => $message->to,
                     'error' => SafeLog::redact($e->getMessage()),
-                    'trace' => $e->getTraceAsString(),
                 ]);
             }
 
