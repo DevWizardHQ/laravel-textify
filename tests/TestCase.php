@@ -4,6 +4,7 @@ namespace DevWizard\Textify\Tests;
 
 use DevWizard\Textify\TextifyServiceProvider;
 use Illuminate\Database\Eloquent\Factories\Factory;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use Orchestra\Testbench\TestCase as Orchestra;
 
@@ -28,6 +29,10 @@ class TestCase extends Orchestra
     protected function tearDown(): void
     {
         $this->dropTestTables();
+
+        if (env('TEXTIFY_TEST_DB')) {
+            DB::disconnect();
+        }
 
         parent::tearDown();
     }
