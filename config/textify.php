@@ -110,7 +110,7 @@ return [
     |     // other configuration...
     | ],
     |
-    | See the "Custom Providers" section of the package README.
+    | See https://github.com/DevWizardHQ/laravel-textify/blob/main/README.md#custom-providers
     |
     */
 

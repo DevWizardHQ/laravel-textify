@@ -67,7 +67,7 @@ Activate this skill when:
    $responses = Textify::to(['01712345678', '01812345678', '01912345678'])
        ->message('System maintenance at 2 AM.')
        ->send();
-   // Returns array of TextifyResponse — one per recipient
+   // Returns array of TextifyResponse, one per recipient. Check each one; never resend the whole list.
    ```
 
 5. **ALWAYS queue non-critical SMS** to avoid blocking HTTP requests:
@@ -94,9 +94,9 @@ Activate this skill when:
    - Several names share the load: `TEXTIFY_PROVIDER=mimsms,revesms` (`TEXTIFY_STRATEGY=round_robin|weighted|failover`).
    - `via('x')` tries `x` first and may move on. To use only `x`: `Textify::via('x')->fallback([])`.
    - Never write your own retry loop, and never resend from a `TextifyFailed` listener (it can send the SMS twice).
-   - MimSMS, Alpha SMS and eSMS rejection codes stop routing until you add them to `error_codes`.
+   - A gateway code the package does not know stops routing until you add it to `error_codes` (not for eSMS, which sends no codes).
    - After a timeout the package does not try another provider, because the SMS may be out. Do not resend it yourself.
-   - Run `php artisan textify:routing` to check the setup.
+   - Run `php artisan textify:routing` to check the setup. Details: https://github.com/DevWizardHQ/laravel-textify/blob/main/README.md#provider-routing
 
    **Sender (masking) names** differ per gateway. List them in `config/textify.php` and pass the key to `from()`:
    ```php
@@ -160,7 +160,7 @@ Activate this skill when:
    }
    ```
 
-   Returning `null` or `''` sends no SMS. A failed SMS does not throw from a notification; listen to `TextifyFailed` to see failures.
+   Returning `null` or `''` sends no SMS. A failed SMS does not throw from a notification; listen to Laravel's `NotificationFailed` (channel `textify`) or `TextifyFailed`.
 
    The channel auto-detects these attributes if the method is not defined: `phone_number`, `phone`, `mobile`, `phn`, `mobile_number`, `cell`. But explicit routing is preferred.
 
@@ -239,7 +239,7 @@ Activate this skill when:
 
 13. **Register custom providers in config**, not in service providers:
     ```php
-    // config/textify.php → providers
+    // config/textify.php, providers
     'mysms' => [
         'driver' => 'mysms',
         'class' => \App\Services\MySmsProvider::class,
@@ -505,7 +505,10 @@ SendPromotionalSms::dispatch('Flash sale! 50% off everything today.', $phones);
 | `getErrorMessage()` | `?string` | Human-readable error |
 | `getErrorCode()` | `?string` | Machine-readable error code |
 | `getCost()` | `?float` | Cost of the message |
-| `getStatus()` | `?string` | Delivery status string |
+| `getStatus()` | `?string` | Status of the send, for example `sent` or `queued` |
+| `getProvider()` | `?string` | Provider that sent it, or the last one tried |
+| `getFailureReason()` | `?string` | Normalised reason, for example `INSUFFICIENT_BALANCE` |
+| `getAttempts()` | `array` | Each provider tried |
 | `getRawResponse()` | `array` | Full provider response |
 
 ## Artisan Commands
