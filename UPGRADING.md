@@ -1,5 +1,21 @@
 # Upgrading from v1 to v2
 
+## Security
+
+Every v1 release (v1.0.0 to v1.11.0) has some of these problems. v2 fixes them, except where noted.
+
+-   **SQL injection in `updateStatus()`** of the database tracker and logger. The package never calls it itself. You are
+    exposed only if your app passes outside data to it as metadata.
+-   **API keys in logs on Guzzle 7.** For gateways that send the key in the URL, a failed request could put the URL, with
+    the key, phone number and message text, in logs, `errorMessage`, events and activity rows. This affects BulkSMSBD and
+    Dhorola in every v1 release, and REVE (key and secret) up to v1.3.1.
+    **If you used one of them: change the API key, and delete old logs and activity error messages that hold it.**
+-   **Certificate checks were off by default** for BulkSMSBD (all v1), Dhorola, MimSMS, eSMS and Alpha SMS (v1.1.2 to
+    v1.11.0), REVE (v1.1.2 to v1.8.0) and SAS (v1.8.0 to v1.11.0).
+-   **Plain `http` by default:** BulkSMSBD (all v1), SAS (v1.8.0 to v1.11.0) and REVE (from v1.4.0, also in v2).
+
+A published config keeps its own values, so also read sections 1, 5 and 6.
+
 ## Checklist
 
 1. `composer require devwizardhq/laravel-textify:^2.0`
@@ -40,7 +56,8 @@ Remove your own retry loops, and do not resend from a `TextifyFailed` listener.
 
 -   HTTP 5xx (not 504) moves to the next provider. A gateway can rarely accept an SMS and still answer 5xx. Set
     `TEXTIFY_FALLBACK_ON_SERVER_ERROR=false` to stop this.
--   Known gateway rejections (no balance, bad key, blocked IP, rejected sender) now move on, also for queued SMS.
+-   Known rejections from REVE, SAS, BulkSMSBD, Dhorola, Twilio and Vonage now move on. MimSMS, Alpha SMS and eSMS
+    rejection codes stop the chain until you add them to `error_codes`.
 -   A timeout or an unreadable reply does not move on, because the SMS may be out.
 -   A custom provider that throws an unrecognised exception no longer triggers the fallback.
 -   A gateway code the package does not know stops the chain.
@@ -61,7 +78,8 @@ main gateway's failure is in `$response->getAttempts()`. `php artisan textify:ro
 ## 5. TLS certificates are verified by default
 
 **Who:** you did not publish the config, or removed the `verify_ssl` defaults.
-**What:** a gateway with a bad certificate fails with `CONNECTION_FAILED`.
+**What:** a gateway with a bad certificate fails with `CONNECTION_FAILED`. A custom provider or a config entry without
+`verify_ssl` is now verified too.
 **Do:** fix the certificate or the server's CA bundle. `*_VERIFY_SSL=false` turns the check off and is not safe.
 Vonage always verifies.
 
@@ -71,31 +89,7 @@ Vonage always verifies.
 **Do:** check that your server can reach that port. An `http` value in `.env` or in a published config stays `http`.
 REVE's default address is still plain `http`.
 
-## 7. `fallback()` returns a copy
-
-**Who:** you call `fallback()` and then send from the old object.
-**What:** `fallback()` no longer changes the shared instance.
-**Do:** chain it: `Textify::fallback('dhorola')->send(...)`.
-
-## 8. `TextifyFailed` fires once per provider tried
-
-**Who:** you listen to it.
-**Do:** never resend from it. For the final result use the response or `TextifyJobFailed`. Do not log the exception's
-message: on Guzzle 7 it can hold your API key.
-
-## 9. Twilio and Vonage report `sent`, not `delivered`
-
-**Who:** you read `getStatus()` or the activity `status`.
-**What:** an accepted SMS is `sent`. A Twilio `failed` or `undelivered` reply is a failure.
-**Do:** change checks for `delivered`.
-
-## 10. `getBalance()` throws when it cannot read the balance
-
-**Who:** you check balances.
-**What:** it returned `0.0` or a wrong number before. eSMS now always throws.
-**Do:** catch `TextifyException`.
-
-## 11. Notification routing
+## 7. Notification routing
 
 -   When your model has `routeNotificationForTextify()` or `getTextifyPhoneNumber()`, a `null` or empty result means no
     SMS. The other method and the phone attributes are not tried. `send()` returns `null`.
@@ -104,10 +98,35 @@ message: on Guzzle 7 it can hold your API key.
 -   The message `"0"` is now sent.
 -   A failed SMS still does not throw. Check `NotificationSent`'s response or listen to `TextifyFailed`.
 
+## 8. `fallback()` returns a copy
+
+**Who:** you call `fallback()` and then send from the old object.
+**What:** `fallback()` no longer changes the shared instance.
+**Do:** chain it: `Textify::fallback('dhorola')->send(...)`.
+
+## 9. `TextifyFailed` fires once per provider tried
+
+**Who:** you listen to it.
+**Do:** never resend from it. For the final result use the response or `TextifyJobFailed`. Do not log the exception's
+message: on Guzzle 7 it can hold your API key.
+
+## 10. Twilio and Vonage no longer report `delivered` on send
+
+**Who:** you read `getStatus()`.
+**What:** Vonage returns `sent`. Twilio returns `queued` or `sent`. A Twilio `failed` or `undelivered` reply is a failure.
+**Do:** use `isSuccessful()` to check that the SMS was accepted.
+
+## 11. `getBalance()` throws when it cannot read the balance
+
+**Who:** you check balances.
+**What:** it returned `0.0` or a wrong number before. eSMS now always throws.
+**Do:** catch `TextifyException`.
+
 ## 12. Queued SMS
 
 -   Jobs queued by v2 with several providers cannot run on a v1 worker. **Restart all workers when you deploy.**
--   Jobs queued by v1 still run.
+-   Jobs queued by v1 still run. A job queued for one provider can now move on to your other providers under a v2
+    worker.
 -   Without `via()`, the worker chooses the provider when the job runs.
 -   An SMS that may be out (timeout, unreadable reply) is retried only with `TEXTIFY_QUEUE_RETRY_TIMEOUTS=true`, even if
     `TEXTIFY_QUEUE_RETRY_PROVIDER_ERRORS=true`.
@@ -158,7 +177,9 @@ It also uses only the provider you name with `--driver`, without fallback.
     cost is the sum of all parts.
 -   Alpha, MimSMS, eSMS and REVE accept 10 digit numbers starting with 1. A blank REVE or MimSMS sender uses the default.
 -   Message length counts characters, not bytes.
--   Without its SDK, Twilio or Vonage returns a failed `PROVIDER_UNAVAILABLE` response for any number.
+-   Without its SDK, Twilio or Vonage returns, for any number, a failed response with `getFailureReason()`
+    `PROVIDER_UNAVAILABLE`.
+-   `TextifyFailed` now carries the number in the provider's format, also when the send threw.
 -   REVE and SAS delivery codes `101`, `108`, `109` and `-42` give `unknown`.
 -   A `class` set on a built-in driver is now used. It must implement `TextifyProviderInterface`.
 -   Queued listeners of failure events now run. They get a `TextifyException` copy of the exception.

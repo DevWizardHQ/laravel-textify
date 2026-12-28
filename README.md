@@ -307,7 +307,7 @@ Textify::to(['01712345678', '01887654321'])
 
 ```php
 // Create and send SMS notifications
-$user->notify(new OrderShippedNotification('ORD-123'));
+$user->notify(new OrderShippedNotification('ORD-123', 'TRK-456'));
 
 // Or send to any phone number
 Notification::route('textify', '01712345678')
@@ -692,7 +692,8 @@ Textify::via('array')
     ->message('This will be stored in array')
     ->send();
 
-// Access sent messages in tests
+// Access sent messages in tests.
+// An explicit via() or ->driver() still uses that provider: keep real keys empty in the test environment.
 use DevWizard\Textify\Providers\ArrayProvider;
 $messages = ArrayProvider::getMessages();
 ```
@@ -750,6 +751,9 @@ provider when the job runs. If every provider fails, the job decides whether to 
 
 Keep `TEXTIFY_QUEUE_TIMEOUT` above `TEXTIFY_ROUTING_MAX_SECONDS` and above each provider's `timeout`, or the worker can
 kill the job in the middle of a request.
+
+Keep the queue connection's `retry_after` (on SQS, the visibility timeout) above `TEXTIFY_QUEUE_TIMEOUT`, or a second
+worker can send the same SMS again.
 
 ### Balance Checking
 
@@ -1030,7 +1034,7 @@ Then register it in your `config/textify.php`:
         'api_key' => env('CUSTOM_SMS_API_KEY'),
         'sender_id' => env('CUSTOM_SMS_SENDER_ID'),
         'timeout' => 15,
-        'error_codes' => ['10' => 'INSUFFICIENT_BALANCE'],
+        'error_codes' => ['YOUR_CODE' => 'INSUFFICIENT_BALANCE'],
     ],
 ],
 ```
@@ -1042,7 +1046,8 @@ Then register it in your `config/textify.php`:
 
 ### Activity Tracking & Analytics
 
-Track SMS activities with detailed logging:
+Track SMS activities with detailed logging. Activity rows and the `log` provider store the full message text, OTPs
+included.
 
 ```php
 use DevWizard\Textify\Models\TextifyActivity;
@@ -1170,6 +1175,9 @@ TEXTIFY_PROVIDER=mimsms
 TEXTIFY_FALLBACK_PROVIDER=revesms
 ```
 
+> **Note:** network failures and HTTP 5xx move to the backup here. MimSMS rejection codes (for example no balance) are not
+> mapped, so a rejection stops at MimSMS until you [add the code](#teaching-the-router-a-provider-code).
+
 ### Active and reserve groups
 
 -   **Active** (`TEXTIFY_PROVIDER`): shares the normal traffic.
@@ -1247,7 +1255,7 @@ Textify::from('acme')->send('01712345678', 'Hello');
 | --- | --- | --- |
 | `CONNECTION_FAILED`, `RATE_LIMIT_EXCEEDED`, `NETWORK_ERROR` | Yes | Counts |
 | `SERVER_ERROR` (HTTP 5xx except 504) | Yes, unless `TEXTIFY_FALLBACK_ON_SERVER_ERROR=false` | Counts |
-| `INSUFFICIENT_BALANCE`, `AUTHENTICATION_FAILED` (bad key, blocked IP) | Yes | Opens at once |
+| `INSUFFICIENT_BALANCE`, `AUTHENTICATION_FAILED` (bad key, blocked IP), when the package knows the code | Yes | Opens at once |
 | `SENDER_REJECTED`, `PROVIDER_ERROR` (HTTP 4xx) | Yes | No effect |
 | `PROVIDER_UNAVAILABLE` (missing keys or SDK) | Yes | No effect |
 | `TIMEOUT`, `UNCONFIRMED` (unreadable reply) | Only with `TEXTIFY_FALLBACK_ON_TIMEOUT=true` | Counts |
@@ -1260,9 +1268,11 @@ Textify::from('acme')->send('01712345678', 'Hello');
     `TEXTIFY_FALLBACK_ON_SERVER_ERROR` off if a duplicate is worse than a lost SMS.
 -   A provider that cannot accept the number's format is passed over, since nothing was sent.
 -   `$response->getErrorCode()` keeps the gateway's own code. `getFailureReason()` has the reason from the table.
-    For `UNCONFIRMED` the error code is `PROVIDER_ERROR`.
+    For `UNCONFIRMED` and `PROVIDER_UNAVAILABLE` the error code is `PROVIDER_ERROR`. The same is true for
+    `AUTHENTICATION_FAILED` and `RATE_LIMIT_EXCEEDED` when they come from an HTTP status.
 -   If every provider fails, you get the last response. `getAttempts()` shows each provider tried.
--   If no provider can be created (for example keys are missing), `send()` throws.
+-   If no provider can be created (for example keys are missing), `send()` throws. If at least one could be created, you
+    get a response, for example `INVALID_PHONE_NUMBER`.
 -   **A reserve without its SDK is still tried.** If Twilio or Vonage is listed and its package is not installed, its
     "please install" hint becomes the final error message. The main gateway's failure is in `$response->getAttempts()`
     and in the log. `php artisan textify:routing` reports the missing SDK.
@@ -1273,13 +1283,14 @@ Textify::from('acme')->send('01712345678', 'Hello');
 
 ### Teaching the router a provider code
 
-REVE, SAS, BulkSMSBD and Dhorola codes are known. MimSMS, Alpha SMS and eSMS codes are not. Add codes to the provider's
-entry in `config/textify.php`:
+The common REVE, SAS, BulkSMSBD and Dhorola codes are known. Any other code stops routing. No MimSMS, Alpha SMS or eSMS
+code is known. Add codes to the provider's entry in `config/textify.php`, and take each code from your gateway's
+documentation:
 
 ```php
 'mimsms' => [
     // ...
-    'error_codes' => ['208' => 'INSUFFICIENT_BALANCE'],
+    'error_codes' => ['YOUR_CODE' => 'INSUFFICIENT_BALANCE'],
 ],
 ```
 
@@ -1293,6 +1304,14 @@ It works when more than one provider can be used, and its state is shared throug
     to the end of the list. It is still tried if all others fail.
 -   After `TEXTIFY_CIRCUIT_BREAKER_COOLDOWN` (60) seconds, one SMS tests it. Success brings it back.
 -   With several servers, use a shared cache store (`TEXTIFY_CACHE_STORE`). If the cache fails, sending continues.
+-   With several providers and the `database` cache store on your app's own connection, a send inside a database
+    transaction keeps the counter row locked until the commit, so other senders wait. If you send inside transactions,
+    set `TEXTIFY_CACHE_STORE` to a store that is not the database, for example `redis`.
+
+### Two accounts on one driver
+
+You can configure the same driver twice under two names. Events, logs and activity rows show the driver's name.
+`$response->getProvider()` gives the config key.
 
 ### Check your setup
 
@@ -1305,8 +1324,8 @@ sends nothing and prints no credentials. It exits with code 1 when it finds a pr
 
 A provider in the `unused` group is not used by a default send. An explicit `via()` or `fallback()` can still use it.
 
-A configuration mistake (a wrong strategy, an unknown provider name) is logged as a warning when you send, and the
-default is used.
+A configuration mistake is logged as a warning when you send. A wrong setting (such as the strategy) uses its default. An
+unknown provider name is dropped, and `send()` throws if no provider is left.
 
 ## Testing
 
