@@ -109,3 +109,21 @@ it('accepts a store that says no to an unchanged value', function () {
 
     Log::shouldNotHaveReceived('log', fn (string $level, string $message) => str_contains($message, 'unavailable'));
 });
+
+it('writes no state to a failover store that holds a database store', function () {
+    config()->set('cache.stores.spare', ['driver' => 'failover', 'stores' => ['database', 'array']]);
+
+    DB::transaction(fn () => databaseBreaker('spare')->recordFailure('alpha', FailureReason::InsufficientBalance));
+    expect(cacheRows())->toBe([]);
+
+    databaseBreaker('spare')->recordFailure('alpha', FailureReason::InsufficientBalance);
+    expect(cacheRows())->not->toBe([]);
+});
+
+it('keeps writing to a failover store without a database store', function () {
+    config()->set('cache.stores.spare', ['driver' => 'failover', 'stores' => ['array']]);
+
+    DB::transaction(fn () => databaseBreaker('spare')->recordFailure('alpha', FailureReason::InsufficientBalance));
+
+    expect(databaseBreaker('spare')->state('alpha'))->toBe(CircuitBreaker::OPEN);
+});

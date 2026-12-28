@@ -494,7 +494,8 @@ It works when more than one provider can be used, and its state is shared throug
   the same name stays paused until then.
 - With several servers, use a shared cache store (`TEXTIFY_CACHE_STORE`). If the cache fails, sending continues.
 - With the `database` cache store, a send inside a database transaction does not write routing state: round robin starts
-  at random, and the breaker is read but not updated. A store such as `redis` avoids this.
+  at random, and the breaker is read but not updated. Reading an expired entry still deletes its row, which stays locked
+  until the transaction ends. A store such as `redis` avoids this.
 
 ### Two accounts on one driver
 
