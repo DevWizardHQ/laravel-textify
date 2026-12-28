@@ -114,6 +114,8 @@ address is still plain `http`, see [REVE SMS](https://github.com/DevWizardHQ/lar
 -   The message `"0"` is now sent.
 -   A failed SMS still does not throw. It now fires Laravel's `NotificationFailed` (channel `textify`, data
     `response`). `NotificationSent` still fires.
+-   On Laravel 12, when a non-queued notification uses `['textify', 'mail']` and the SMS fails, a mail failure right
+    after it fires no `NotificationFailed` of its own. The mail exception is still thrown.
 
 ## 8. `fallback()` returns a copy
 
