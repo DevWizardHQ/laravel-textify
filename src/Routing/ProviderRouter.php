@@ -51,8 +51,10 @@ final class ProviderRouter
 
         $local = array_values(array_filter(array_unique([...$lead, ...$others, ...$reserve]), $this->config->isLocal(...)));
 
-        if ($lead !== [] && array_diff($lead, $local) === []) {
-            return $lead;
+        $primary = $lead ?: $reserve;
+
+        if ($primary !== [] && array_diff($primary, $local) === []) {
+            return $primary;
         }
 
         if ($local !== []) {
@@ -88,28 +90,25 @@ final class ProviderRouter
         while (($name = array_shift($queue)) !== null) {
             try {
                 $provider = ($this->resolve)($name);
+                $accepts = $provider->validatePhoneNumber($to);
             } catch (\Throwable $exception) {
                 $unresolved = $exception;
                 $attempts[] = $this->attempt($name, FailureReason::ProviderUnavailable->errorCode(), FailureReason::ProviderUnavailable);
-                SafeLog::write('error', 'Textify provider could not be created', ['provider' => $name, 'exception' => $exception::class]);
+                SafeLog::write('error', 'Textify provider is unavailable', ['provider' => $name, 'exception' => $exception::class]);
 
                 continue;
             }
 
-            if (! $provider->validatePhoneNumber($to)) {
+            if (! $accepts) {
                 continue;
             }
 
-            $sender = $this->senders->nameFor($from, $name);
+            $missingSender = $this->senders->isMissing($from, $name);
 
-            if ($this->senders->isMissing($from, $name)) {
-                if ($this->config->skipMissingSender) {
-                    $senderSkipped = true;
+            if ($missingSender && $this->config->skipMissingSender) {
+                $senderSkipped = true;
 
-                    continue;
-                }
-
-                SafeLog::write('warning', 'Textify has no sender name for the provider; using its default', ['provider' => $name]);
+                continue;
             }
 
             if ($last !== null && $started->diffInSeconds(now(), true) + $this->timeoutOf($provider) > $this->config->maxSeconds) {
@@ -125,6 +124,11 @@ final class ProviderRouter
                 continue;
             }
 
+            if ($missingSender) {
+                SafeLog::write('warning', 'Textify has no sender name for the provider; using its default', ['provider' => $name]);
+            }
+
+            $sender = $this->senders->nameFor($from, $name);
             $thrown = null;
 
             try {

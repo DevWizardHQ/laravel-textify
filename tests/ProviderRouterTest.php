@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
+use DevWizard\Textify\Providers\Global\NexmoPlaceholderProvider;
 use DevWizard\Textify\Routing\CircuitBreaker;
 use DevWizard\Textify\Routing\FailureReason;
 use DevWizard\Textify\Routing\ProviderRouter;
@@ -407,4 +408,97 @@ it('never touches the breaker for a single provider', function () {
 
     expect($response->isSuccessful())->toBeTrue();
     Log::shouldNotHaveReceived('log');
+});
+
+it('passes over a provider whose number check throws', function (Closure $broken) {
+    $providers = routerFakes();
+    $providers['a'] = $broken();
+
+    $response = router(['default' => 'a', 'fallback' => 'b'], $providers)->send('01700000000', 'hi', null);
+
+    expect($response->getProvider())->toBe('b')
+        ->and($response->getAttempts()[0])->toBe(['provider' => 'a', 'error_code' => 'PROVIDER_ERROR', 'failure_reason' => 'PROVIDER_UNAVAILABLE']);
+})->with([
+    'fake' => fn () => fn () => new FakeProvider('a', accepts: fn () => throw new RuntimeException('no sdk')),
+    'vonage placeholder' => fn () => fn () => new NexmoPlaceholderProvider,
+]);
+
+it('keeps a response subclass from breaking a send', function (bool $success) {
+    $reply = new class($success) extends TextifyResponse
+    {
+        public string $extra = 'x';
+
+        public function __construct(bool $success)
+        {
+            parent::__construct($success, messageId: 'm-1', errorCode: $success ? null : 'INVALID_MESSAGE_CONTENT');
+        }
+    };
+
+    $response = router(['default' => 'a', 'fallback' => 'b'], routerFakes(new FakeProvider('a', [$reply])))->send('01700000000', 'hi', null);
+
+    expect($response->getProvider())->toBe('a')
+        ->and($response->getMessageId())->toBe('m-1')
+        ->and($response->getAttempts())->toHaveCount(1)
+        ->and($reply->withFailureReason('TIMEOUT')->getFailureReason())->toBe('TIMEOUT');
+})->with([true, false]);
+
+it('keeps a local reserve local when no active provider is known', function () {
+    expect(routerOrder(router(['default' => 'typo', 'fallback' => 'log'])))->toBe('log');
+});
+
+it('warns about a missing sender name once per provider it sends to', function () {
+    Log::spy();
+    routerPause('a');
+    $this->travel(61)->seconds();
+    $providers = routerFakes(new FakeProvider('b', [routerFail(FailureReason::ConnectionFailed)]), new FakeProvider('c', config: ['timeout' => 90]));
+    $resolve = function (string $name) use ($providers) {
+        if ($name === 'a') {
+            routerBreaker()->acquire('a');
+        }
+
+        return $providers[$name];
+    };
+
+    router(['default' => 'a', 'fallback' => 'b,c', 'routing' => ['strategy' => 'failover']], $providers, resolve: $resolve)
+        ->send('01700000000', 'hi', ['d' => 'ACME']);
+
+    Log::shouldHaveReceived('log')->withArgs(fn (string $level, string $message) => str_contains($message, 'no sender name'))->twice();
+});
+
+it('creates and reports an unknown name in via', function () {
+    $providers = routerFakes();
+    $resolve = fn (string $name) => $providers[$name] ?? throw new RuntimeException("unknown {$name}");
+
+    $response = router(['default' => 'a'], $providers, resolve: $resolve)->send('01700000000', 'hi', null, ['zzz']);
+
+    expect($response->getProvider())->toBe('a')
+        ->and($response->getAttempts()[0]['provider'])->toBe('zzz');
+});
+
+it('lists a name in both via and fallbacks once', function () {
+    expect(routerOrder(router(['default' => 'a']), ['b'], ['b', 'c']))->toBe('b c');
+});
+
+it('drops log when mixed with a real provider', function (array $config, ?array $via, string $expected) {
+    Log::spy();
+
+    expect(routerOrder(router($config + ['routing' => ['strategy' => 'failover']]), $via))->toBe($expected);
+    Log::shouldHaveReceived('log')->once();
+})->with([
+    'via' => [['default' => 'a'], ['log', 'b'], 'b a'],
+    'default' => [['default' => 'log,a'], null, 'a'],
+]);
+
+it('still sends and fails over with the cache store down', function () {
+    Log::spy();
+    $providers = routerFakes(
+        new FakeProvider('a', [routerFail(FailureReason::ConnectionFailed)]),
+        new FakeProvider('b', [routerFail(FailureReason::ConnectionFailed)]),
+    );
+
+    $response = router(['default' => 'a,b', 'fallback' => 'c', 'routing' => ['cache_store' => 'no-such-store']], $providers, fn (int $max) => 1)
+        ->send('01700000000', 'hi', null);
+
+    expect($response->getProvider())->toBe('c')
+        ->and($response->getAttempts())->toHaveCount(3);
 });

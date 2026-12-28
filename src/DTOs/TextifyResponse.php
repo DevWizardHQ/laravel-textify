@@ -131,7 +131,7 @@ class TextifyResponse
 
     public function withFailureReason(?string $reason): self
     {
-        return new self(...[...get_object_vars($this), 'failureReason' => $reason]);
+        return $this->copy($this->provider, $reason, $this->attempts);
     }
 
     /**
@@ -139,7 +139,23 @@ class TextifyResponse
      */
     public function withRouting(?string $provider, array $attempts): self
     {
-        return new self(...[...get_object_vars($this), 'provider' => $provider, 'attempts' => $attempts]);
+        return $this->copy($provider, $this->failureReason, $attempts);
+    }
+
+    private function copy(?string $provider, ?string $failureReason, array $attempts): self
+    {
+        return new self(
+            success: $this->success,
+            messageId: $this->messageId,
+            errorMessage: $this->errorMessage,
+            errorCode: $this->errorCode,
+            rawResponse: $this->rawResponse,
+            cost: $this->cost,
+            status: $this->status,
+            provider: $provider,
+            failureReason: $failureReason,
+            attempts: $attempts
+        );
     }
 
     public function getMetadata(): array
