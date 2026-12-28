@@ -5,16 +5,77 @@ All notable changes to `laravel-textify` will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## v2.0.0 - 2026-12-28
+
+Read [UPGRADING.md](https://github.com/DevWizardHQ/laravel-textify/blob/v2.0.0/UPGRADING.md) before you update.
+
+### Added
+
+- **Provider routing.** Every `send()`, queued SMS and notification can move to a backup provider. `TEXTIFY_PROVIDER` and `TEXTIFY_FALLBACK_PROVIDER` take several names.
+  - Strategies: `round_robin`, `weighted`, `failover`. A shared circuit breaker pauses a failing provider.
+  - `via()`, `driver()`, `fallback()` and `from()` accept lists or maps. New `TEXTIFY_STRICT_VIA` and `TEXTIFY_ROUTING_MAX_SECONDS`.
+  
+- **Sender (masking) names per provider** with `textify.senders` and `TEXTIFY_MISSING_SENDER`.
+- **`textify:routing`** shows the routing setup and exits with 1 when it finds a problem.
+- `TextifyResponse::getProvider()`, `getFailureReason()` and `getAttempts()`; `sendWithFallback()` on the interface.
+- `error_codes` per provider, to teach the router a gateway code.
+- `TWILIO_TIMEOUT` and `TWILIO_CONNECT_TIMEOUT`. The gateway's message id is stored in activity metadata.
+
+### Changed
+
+- `send()` and notifications use the fallback provider. `via()` can move on to other providers.
+- HTTP 5xx (not 504) moves to the next provider by default.
+- Rejections from REVE, SAS, BulkSMSBD, Dhorola, Alpha SMS, Twilio and Vonage with a known code, and MiMSMS and eSMS rejections that state a reason, move to the next provider. Empty, unreadable or status-unknown replies do not.
+- BulkSMSBD send and balance use POST and keep it across 301 and 302 redirects. A custom `base_uri` proxy must accept POST.
+- Runtime config changes, provider settings included, apply at the next send. Built-in providers report their config key as their name.
+- A failed notification SMS fires `NotificationFailed`. In a bulk send, an exception after the first message becomes a failed response.
+- With the `database` cache store, routing state is not written inside a database transaction.
+- `textify:table` never publishes a second migration.
+- A mistyped `TEXTIFY_PROVIDER` next to only `log` or `array` throws, or uses a real fallback.
+- A throttled Vonage SMS fails at once, with the failure reason `RATE_LIMIT_EXCEEDED` and the error code `PROVIDER_ERROR`.
+- `fallback()` returns a copy. `TextifyFailed` fires once per provider tried.
+- On send, Vonage reports `sent` and Twilio `queued` or `sent`, not `delivered`. Use `isSuccessful()`. `getBalance()` throws when the balance cannot be read.
+- A null or empty notification route sends no SMS.
+- `TEXTIFY_LOG_CHANNEL` has no default; package logs use the app's default channel.
+- `textify:test` exits with 1 when the SMS fails.
+- `TextifyManagerInterface`, `TextifyManager` and `Notifications\TextifyMessage` signatures accept `string|array`.
+
+### Fixed
+
+- Successful BulkSMSBD replies were reported as failed.
+- Replies with integer codes, empty or HTML bodies, and Twilio and Vonage errors are read correctly; an SMS that may be out is not sent again.
+- `connect_timeout`, env string timeouts, `events.enabled`, `logging.enabled` and the log channel are honoured.
+- `from()` applies to structured bulk sends; bulk input is checked before anything is sent.
+- On-demand notifications, the message `"0"`, notification metadata and integer phone attributes.
+- Queued listeners of failure events run.
+- Activity tracking: one row per failed SMS, status updates, failed counts and cost formatting. A failing tracker write no longer breaks the app's transaction.
+
+### Security
+
+All v1 releases (v1.0.0 to v1.11.0) are affected.
+
+- SQL injection in `updateStatus()` of the database tracker and logger, through metadata values, is fixed. The package never calls it itself: an app is exposed only if it passes outside data as metadata.
+- On Guzzle 7, error messages of gateways that send the key in the URL (BulkSMSBD and Dhorola in all v1 releases, REVE up to v1.3.1) could put the API key, phone number and message text in logs, responses, events and activity records. The URL query is now removed. If you used one of them, change the API key and delete old logs and activity error messages that hold it. The exception object on failure events can still hold the URL: do not log its message.
+- TLS certificates are verified by default. In v1 the check was off by default for BulkSMSBD (all v1), Dhorola, MimSMS, eSMS and Alpha SMS (v1.1.2 to v1.11.0), REVE (v1.1.2 to v1.8.0) and SAS (v1.8.0 to v1.11.0).
+- BulkSMSBD and SAS used plain `http` by default and now use `https`. A published config keeps its own values: check `VERIFY_SSL` and base URLs.
+- REVE used plain `http` by default from v1.4.0 and now uses `https://smpp.revesms.com:7790`, and `https://smpp.revesms.com` for the balance. Check that your server can reach port 7790.
+- An SMS text of 6 characters or more that a gateway echoes in an error message is replaced by `[message]`.
+- Tracker database errors no longer put the message text and number in the log.
+
+**Full changelog** https://github.com/DevWizardHQ/laravel-textify/compare/v1.11.0...v2.0.0
+
 ## v1.11.0 - 2026-12-22
 
 ### Added
 
 - Every command now uses [Laravel Prompts](https://laravel.com/docs/prompts). (#41)
+  
   - `textify:prune` shows what matches by provider and status, and a progress bar while it deletes.
   - `textify:test` asks for the number and the provider when `--to` is missing, and shows the result in a table.
   - `textify:table` has a clearer confirmation and next steps.
   
 - In the scheduler, a log file or a pipe the output stays plain text.
+  
 
 ### Fixed
 
