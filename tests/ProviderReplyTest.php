@@ -229,6 +229,32 @@ it('classifies a stated eSMS rejection', function (string $message, string $reas
     'other' => ['Sender ID is not authorised for this account', 'PROVIDER_ERROR'],
 ]);
 
+it('reads eSMS rejection text without guessing', function (array $reply, ?string $reason) {
+    $body = json_encode(['status' => 'error', ...$reply]);
+    $response = bdProvider(EsmsProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isFailed())->toBeTrue()->and($response->getFailureReason())->toBe($reason);
+})->with([
+    'unauthorized sender' => [['message' => 'Unauthorized sender ID'], 'PROVIDER_ERROR'],
+    'too many units' => [['message' => 'Message exceeds 5 SMS units'], 'PROVIDER_ERROR'],
+    'blocked word' => [['message' => 'blocked word: credit'], 'PROVIDER_ERROR'],
+    'not charged' => [['message' => 'Invalid recipient, your balance was not charged'], 'PROVIDER_ERROR'],
+    'unauthenticated with punctuation' => [['message' => ' Unauthorized! '], 'AUTHENTICATION_FAILED'],
+    'low balance' => [['message' => 'Your balance is low'], 'INSUFFICIENT_BALANCE'],
+    'no balance' => [['message' => 'No SMS balance'], 'INSUFFICIENT_BALANCE'],
+    'not enough' => [['message' => 'SMS unit is not enough'], 'INSUFFICIENT_BALANCE'],
+    'not sufficient' => [['message' => 'Balance is not sufficient'], 'INSUFFICIENT_BALANCE'],
+    'expired balance' => [['message' => 'Your balance has expired'], 'INSUFFICIENT_BALANCE'],
+    'exceeded balance' => [['message' => 'You have exceeded your balance'], 'INSUFFICIENT_BALANCE'],
+    'timeout text' => [['message' => 'Gateway timed out'], 'TIMEOUT'],
+    'code 408' => [['message' => 'x', 'error_code' => 408], 'TIMEOUT'],
+    'code 504' => [['message' => 'x', 'error_code' => '504'], 'TIMEOUT'],
+    'code 500' => [['message' => 'x', 'error_code' => 500], 'SERVER_ERROR'],
+    'code 503' => [['message' => 'x', 'error_code' => 503], 'SERVER_ERROR'],
+    'unknown status' => [['message' => 'SMS status is unknown'], null],
+    'unknown status with timeout' => [['message' => 'Request timeout, delivery status unknown', 'error_code' => 504], null],
+]);
+
 it('keeps a configured error_codes entry over the eSMS and MiMSMS reading', function (string $class, string $body, string $code) {
     $response = bdProvider($class, ['error_codes' => [$code => 'SENDER_REJECTED']], new Response(200, [], $body))
         ->send(new TextifyMessage('01712345678', 'Hi'));

@@ -13,6 +13,8 @@ use GuzzleHttp\Exception\GuzzleException;
 
 class EsmsProvider extends BaseProvider
 {
+    use ReadsRejectionText;
+
     protected string $name = 'esms';
 
     protected array $supportedCountries = ['BD'];
@@ -90,9 +92,13 @@ class EsmsProvider extends BaseProvider
 
         $text = $this->replyString($response['message'] ?? null) ?? '';
 
+        $server = $this->serverFailure($this->replyString($response['error_code'] ?? null), $text);
+
         return match (true) {
-            preg_match('/unauthenticated|unauthori[sz]ed/i', $text) === 1 => FailureReason::AuthenticationFailed,
-            preg_match('/\b(balance|credit|sms units?)\b/i', $text) === 1 => FailureReason::InsufficientBalance,
+            $this->saysStatusUnknown($text) => null,
+            $server !== null => $server,
+            preg_match('/^\W*(unauthenticated|unauthori[sz]ed)\W*$/i', $text) === 1 => FailureReason::AuthenticationFailed,
+            $this->saysBalanceShortage($text) => FailureReason::InsufficientBalance,
             default => FailureReason::ProviderError,
         };
     }
