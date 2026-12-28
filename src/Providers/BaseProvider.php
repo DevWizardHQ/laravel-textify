@@ -205,8 +205,8 @@ abstract class BaseProvider implements TextifyProviderInterface
 
             return $response;
         } catch (\Throwable $e) {
-            if ($response?->isSuccessful()) {
-                Log::error('Textify failed after the provider accepted the SMS', [
+            if ($response !== null) {
+                Log::error('Textify failed after the provider replied', [
                     'provider' => $this->getName(),
                     'provider_message_id' => $response->getMessageId(),
                     'error' => $e->getMessage(),

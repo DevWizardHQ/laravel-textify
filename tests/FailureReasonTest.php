@@ -190,3 +190,19 @@ it('decodes only JSON arrays and objects', function (string $body, ?array $expec
     ['"ok"', null],
     ['null', null],
 ]);
+
+it('keeps the gateway rejection when a failure listener throws', function () {
+    $calls = 0;
+    Event::listen(TextifyFailed::class, function () use (&$calls) {
+        $calls++;
+
+        throw new ConnectException('cURL error 7: Failed to connect', new Request('POST', 'http://hook.test'));
+    });
+
+    $response = reveProviderReplying(new Response(200, [], '{"Status":"1"}'))
+        ->send(new TextifyMessage('01712345678', 'Hello'));
+
+    expect($response->getErrorCode())->toBe('1')
+        ->and($response->getFailureReason())->toBeNull()
+        ->and($calls)->toBe(1);
+});
