@@ -25,9 +25,9 @@ return [
     | Fallback SMS Provider
     |--------------------------------------------------------------------------
     |
-    | This option controls the fallback SMS "provider" that will be used when
-    | the primary provider fails. Set to null to disable fallback. Takes the
-    | same forms as "default".
+    | This option controls the reserve "providers", used when every "default"
+    | provider has failed. Set to null to disable fallback. Takes the same
+    | forms as "default".
     |
     */
 
@@ -45,7 +45,7 @@ return [
     |
     | - strategy: round_robin | weighted | failover
     | - weights: "mimsms:50,revesms:30" or ['mimsms' => 50, 'revesms' => 30]
-    | - strict_via: true makes via('x') use only x
+    | - strict_via: true makes via('x') use only x (and any fallback() call)
     | - max_seconds: time limit for trying providers for one message
     | - cache_store: null uses the app default
     | - circuit_breaker: after "threshold" failures a provider is tried last
@@ -73,7 +73,8 @@ return [
     |
     | A sender name listed here is translated per provider when passed to
     | from(). "missing_sender" decides what happens when a provider has no
-    | entry: "default" uses the provider's own sender, "skip" tries the next.
+    | entry: "default" uses the provider's own sender and logs a warning,
+    | "skip" tries the next.
     |
     */
 
@@ -109,7 +110,7 @@ return [
     |     // other configuration...
     | ],
     |
-    | See docs/CUSTOM_PROVIDERS.md for detailed instructions.
+    | See the "Custom Providers" section of the package README.
     |
     */
 
@@ -254,6 +255,9 @@ return [
     |
     | Configure logging for debugging SMS issues. This uses Laravel's logging system.
     | Activities (above) are for audit/reporting, logging is for debugging.
+    |
+    | "enabled" false silences the per-message logs; configuration and routing
+    | warnings are still logged. "log_channel" null uses the app default.
     |
     */
 
