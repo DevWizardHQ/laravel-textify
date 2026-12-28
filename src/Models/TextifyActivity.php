@@ -61,9 +61,11 @@ class TextifyActivity extends Model
     public static function mergeStatus(string $messageId, string $status, array $metadata): void
     {
         foreach (static::query()->where('message_id', $messageId)->get() as $activity) {
+            $stored = $activity->getAttribute('metadata');
+
             $activity->fill([
                 'status' => $status,
-                'metadata' => array_replace($activity->getAttribute('metadata') ?? [], $metadata),
+                'metadata' => array_replace(is_array($stored) ? $stored : [], $metadata),
             ])->save();
         }
     }

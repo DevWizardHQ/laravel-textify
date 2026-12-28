@@ -184,3 +184,12 @@ it('formats a stored cost', function (?float $cost, string $expected) {
 
     expect($row->refresh()->getCostFormatted())->toBe($expected);
 })->with([[0.25, '$0.2500'], [null, 'N/A']]);
+
+it('updates a status when the stored metadata is not an array', function () {
+    trackedRow('one');
+    DB::table('textify_activities')->update(['metadata' => '"legacy"']);
+
+    (new DatabaseActivityTracker)->updateStatus('one', 'delivered', ['order' => 7]);
+
+    expect(TextifyActivity::sole()->only('status', 'metadata'))->toBe(['status' => 'delivered', 'metadata' => ['order' => 7]]);
+});

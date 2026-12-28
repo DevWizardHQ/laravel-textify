@@ -4,10 +4,14 @@ declare(strict_types=1);
 
 use DevWizard\Textify\Channels\TextifyChannel;
 use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Notifications\TextifyMessage;
 use DevWizard\Textify\Providers\ArrayProvider;
 use DevWizard\Textify\Tests\Support\FakeProvider;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Notification;
+use Illuminate\Support\Fluent;
 
 beforeEach(function () {
     config()->set('cache.default', 'array');
@@ -222,3 +226,41 @@ it('sends the message "0"', function (mixed $data) {
     'with metadata' => [['message' => '0', 'driver' => 'a', 'metadata' => ['order' => 7]]],
     'object' => [fn () => TextifyMessage::create('0', driver: 'a')],
 ]);
+
+it('sends from an object with magic methods', function (object $data, array $metadata) {
+    config()->set('textify.default', 'a');
+    $fakes = notificationFakes();
+
+    notificationSend($data);
+
+    expect($fakes['a']->sent)->toHaveCount(1)
+        ->and($fakes['a']->sent[0]->message)->toBe('Hi')
+        ->and($fakes['a']->sent[0]->metadata)->toBe($metadata);
+})->with([
+    'model' => [fn () => (new class extends Model
+    {
+        protected $guarded = [];
+    })->fill(['message' => 'Hi', 'driver' => 'a']), []],
+    'model with a protected getMetadata' => [fn () => (new class extends Model
+    {
+        protected $guarded = [];
+
+        protected function getMetadata(): array
+        {
+            return ['hidden' => true];
+        }
+    })->fill(['message' => 'Hi', 'driver' => 'a']), []],
+    'fluent' => [fn () => new Fluent(['message' => 'Hi', 'driver' => 'a', 'metadata' => ['order' => 7]]), ['order' => 7]],
+]);
+
+it('treats a null or empty on-demand route as no SMS', function (?string $route) {
+    $fakes = notificationFakes();
+
+    $response = notificationSend(['message' => 'Hi', 'driver' => 'a'], (new AnonymousNotifiable)->route('textify', $route));
+
+    expect($response)->toBeNull()->and($fakes['a']->sent)->toBe([]);
+})->with([null, '']);
+
+it('throws for an on-demand notification without a textify route', function () {
+    notificationSend(['message' => 'Hi', 'driver' => 'a'], (new AnonymousNotifiable)->route('mail', 'a@b.test'));
+})->throws(TextifyException::class, 'Unable to determine phone number');

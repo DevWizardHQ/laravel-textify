@@ -133,7 +133,7 @@ class TextifyChannel
     private function hasRouteMethod(mixed $notifiable): bool
     {
         if ($notifiable instanceof AnonymousNotifiable) {
-            return isset($notifiable->routes['textify']);
+            return array_key_exists('textify', $notifiable->routes);
         }
 
         return method_exists($notifiable, 'routeNotificationForTextify') || method_exists($notifiable, 'getTextifyPhoneNumber');
@@ -218,7 +218,8 @@ class TextifyChannel
     {
         $metadata = match (true) {
             is_array($textifyData) => $textifyData['metadata'] ?? [],
-            is_object($textifyData) && is_callable([$textifyData, 'getMetadata']) => $textifyData->getMetadata(),
+            is_object($textifyData) && method_exists($textifyData, 'getMetadata')
+                && (new \ReflectionMethod($textifyData, 'getMetadata'))->isPublic() => $textifyData->getMetadata(),
             is_object($textifyData) => $textifyData->metadata ?? [],
             default => [],
         };
