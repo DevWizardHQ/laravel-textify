@@ -8,6 +8,7 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 use GuzzleHttp\Exception\GuzzleException;
 
 class EsmsProvider extends BaseProvider
@@ -76,8 +77,24 @@ class EsmsProvider extends BaseProvider
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,
-            ]
+            ],
+            failureReason: $this->rejectionReason($response)?->value
         );
+    }
+
+    private function rejectionReason(array $response): ?FailureReason
+    {
+        if (($response['status'] ?? null) !== 'error') {
+            return null;
+        }
+
+        $text = $this->replyString($response['message'] ?? null) ?? '';
+
+        return match (true) {
+            preg_match('/unauthenticated|unauthori[sz]ed/i', $text) === 1 => FailureReason::AuthenticationFailed,
+            preg_match('/\b(balance|credit|sms units?)\b/i', $text) === 1 => FailureReason::InsufficientBalance,
+            default => FailureReason::ProviderError,
+        };
     }
 
     public function getName(): string

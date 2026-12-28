@@ -7,6 +7,7 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 use GuzzleHttp\Exception\GuzzleException;
 
 class AlphaSmsProvider extends BaseProvider
@@ -31,6 +32,26 @@ class AlphaSmsProvider extends BaseProvider
     protected function validateConfig(): void
     {
         $this->ensureConfigKeys();
+    }
+
+    protected function errorReasons(): array
+    {
+        return [
+            '400' => FailureReason::ProviderError,
+            '403' => FailureReason::AuthenticationFailed,
+            '404' => FailureReason::ProviderError,
+            '405' => FailureReason::AuthenticationFailed,
+            '409' => FailureReason::ServerError,
+            '410' => FailureReason::AuthenticationFailed,
+            '411' => FailureReason::AuthenticationFailed,
+            '412' => FailureReason::ProviderError,
+            '413' => FailureReason::SenderRejected,
+            '414' => FailureReason::InvalidMessageContent,
+            '415' => FailureReason::InvalidMessageContent,
+            '416' => FailureReason::InvalidPhoneNumber,
+            '417' => FailureReason::InsufficientBalance,
+            '420' => FailureReason::InvalidMessageContent,
+        ];
     }
 
     protected function sendRequest(TextifyMessage $message): array

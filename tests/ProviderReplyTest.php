@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\Exceptions\TextifyException;
+use DevWizard\Textify\Facades\Textify;
 use DevWizard\Textify\Providers\Bangladeshi\AlphaSmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\BulkSmsBdProvider;
 use DevWizard\Textify\Providers\Bangladeshi\DhorolaSmsProvider;
@@ -58,6 +59,15 @@ function bdCodeRows(): array
             'SERVER_ERROR' => ['1005'],
             'INSUFFICIENT_BALANCE' => ['1006', '1007'],
             'AUTHENTICATION_FAILED' => ['1011'],
+        ]],
+        [[AlphaSmsProvider::class], '{"error":%s,"msg":"x"}', [
+            'PROVIDER_ERROR' => ['400', '404', '412'],
+            'AUTHENTICATION_FAILED' => ['403', '405', '410', '411'],
+            'SERVER_ERROR' => ['409'],
+            'SENDER_REJECTED' => ['413'],
+            'INVALID_MESSAGE_CONTENT' => ['414', '415', '420'],
+            'INVALID_PHONE_NUMBER' => ['416'],
+            'INSUFFICIENT_BALANCE' => ['417'],
         ]],
         [[DhorolaSmsProvider::class], '{"response":[{"status":%s}]}', [
             'INVALID_MESSAGE_CONTENT' => ['101'],
@@ -173,12 +183,78 @@ it('does not take an error reply for a success', function (string $class, string
     'bulksmsbd date' => [BulkSmsBdProvider::class, 'error on 2026-12-28', 'UNKNOWN_ERROR', null],
     'bulksmsbd unlisted code' => [BulkSmsBdProvider::class, '1003 error', '1003', null],
     'dhorola unlisted code' => [DhorolaSmsProvider::class, '{"response":[{"status":999}]}', '999', null],
-    'alpha integer message' => [AlphaSmsProvider::class, '{"error":405,"msg":5}', '405', null],
+    'alpha integer message' => [AlphaSmsProvider::class, '{"error":405,"msg":5}', '405', 'AUTHENTICATION_FAILED'],
+    'alpha unlisted code' => [AlphaSmsProvider::class, '{"error":499,"msg":"x"}', '499', null],
     'reve array description' => [ReveSmsProvider::class, '{"Status":"1","StatusDescription":["x"]}', '1', null],
     'mimsms integer result' => [MimSmsProvider::class, '{"statusCode":"999","responseResult":5}', '999', null],
-    'esms array message' => [EsmsProvider::class, '{"status":"error","message":["x"],"error_code":["y"]}', 'unknown', null],
+    'esms array message' => [EsmsProvider::class, '{"status":"error","message":["x"],"error_code":["y"]}', 'unknown', 'PROVIDER_ERROR'],
     'bulksmsbd array error' => [BulkSmsBdProvider::class, '{"error":["x"],"status_code":1001}', '1001', null],
     'dhorola array status' => [DhorolaSmsProvider::class, '{"response":[{"status":["x"]}]}', 'UNKNOWN_ERROR', null],
+]);
+
+it('classifies a stated MiMSMS rejection', function (string $code, string $status, string $result, string $reason) {
+    $body = json_encode(['statusCode' => $code, 'status' => $status, 'responseResult' => $result]);
+    $response = bdProvider(MimSmsProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->getErrorCode())->toBe($code)->and($response->getFailureReason())->toBe($reason);
+})->with([
+    'observed wrong key' => ['401', 'Unauthorized', 'Invalid UserName & Password', 'AUTHENTICATION_FAILED'],
+    'documented bad number' => ['206', 'Failed', 'Invalid Mobile Number', 'INVALID_PHONE_NUMBER'],
+    'balance' => ['206', 'Failed', 'Insufficient Balance', 'INSUFFICIENT_BALANCE'],
+    'credit' => ['216', 'Failed', 'You do not have enough credit', 'INSUFFICIENT_BALANCE'],
+    'sender' => ['206', 'Failed', 'Invalid Sender Name', 'SENDER_REJECTED'],
+    'ip' => ['207', 'Failed', 'Your IP is not allowed', 'AUTHENTICATION_FAILED'],
+    'whitelist' => ['207', 'Failed', 'Please whitelist your server', 'AUTHENTICATION_FAILED'],
+    'other' => ['206', 'Failed', 'Something else', 'PROVIDER_ERROR'],
+]);
+
+it('classifies a stated eSMS rejection', function (string $message, string $reason) {
+    $body = json_encode(['status' => 'error', 'message' => $message]);
+    $response = bdProvider(EsmsProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->getErrorCode())->toBe('unknown')->and($response->getFailureReason())->toBe($reason);
+})->with([
+    'observed' => ['Unauthenticated.', 'AUTHENTICATION_FAILED'],
+    'unauthorized' => ['Unauthorized', 'AUTHENTICATION_FAILED'],
+    'balance' => ['Insufficient balance', 'INSUFFICIENT_BALANCE'],
+    'credit' => ['Not enough credit', 'INSUFFICIENT_BALANCE'],
+    'sms unit' => ['You do not have sufficient SMS units', 'INSUFFICIENT_BALANCE'],
+    'other' => ['Sender ID is not authorised for this account', 'PROVIDER_ERROR'],
+]);
+
+it('keeps a configured error_codes entry over the eSMS and MiMSMS reading', function (string $class, string $body, string $code) {
+    $response = bdProvider($class, ['error_codes' => [$code => 'SENDER_REJECTED']], new Response(200, [], $body))
+        ->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->getFailureReason())->toBe('SENDER_REJECTED');
+})->with([
+    'esms' => [EsmsProvider::class, '{"status":"error","message":"Unauthenticated."}', 'unknown'],
+    'mimsms' => [MimSmsProvider::class, '{"statusCode":"401","status":"Unauthorized"}', '401'],
+]);
+
+it('leaves a reply without the documented rejection form unclassified', function (string $class, string $body) {
+    $response = bdProvider($class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isFailed())->toBeTrue()->and($response->getFailureReason())->toBeNull();
+})->with([
+    'mimsms no status' => [MimSmsProvider::class, '{"statusCode":"206","responseResult":"Insufficient Balance"}'],
+    'mimsms other status' => [MimSmsProvider::class, '{"statusCode":"206","status":"Pending"}'],
+    'mimsms 200 failed' => [MimSmsProvider::class, '{"statusCode":"200","status":"Failed"}'],
+    'mimsms text code' => [MimSmsProvider::class, '{"statusCode":"x","status":"Failed"}'],
+    'esms other status' => [EsmsProvider::class, '{"status":"queued","message":"Insufficient balance"}'],
+    'esms no status' => [EsmsProvider::class, '{"message":"Unauthenticated."}'],
+]);
+
+it('moves to the backup on a stated MiMSMS rejection only', function (string $body, bool $moves) {
+    app('textify.manager')->extend('primary', bdProvider(MimSmsProvider::class, [], new Response(200, [], $body)));
+    app('textify.manager')->extend('backup', bdProvider(AlphaSmsProvider::class, [], new Response(200, [], '{"error":0}')));
+
+    $response = Textify::via('primary')->fallback('backup')->send('01712345678', 'Hi');
+
+    expect($response->isSuccessful())->toBe($moves);
+})->with([
+    'insufficient balance' => ['{"statusCode":"206","status":"Failed","responseResult":"Insufficient Balance"}', true],
+    'unreadable' => ['<html>busy</html>', false],
 ]);
 
 it('reads a BulkSMSBD JSON reply by response_code', function (string $body, bool $success, ?string $code, ?string $error, ?string $reason) {

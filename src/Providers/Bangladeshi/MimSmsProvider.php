@@ -7,6 +7,7 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 
 class MimSmsProvider extends BaseProvider
 {
@@ -85,8 +86,29 @@ class MimSmsProvider extends BaseProvider
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,
-            ]
+            ],
+            failureReason: $this->rejectionReason($response)?->value
         );
+    }
+
+    private function rejectionReason(array $response): ?FailureReason
+    {
+        $code = $this->replyString($response['statusCode'] ?? null);
+
+        if (! is_numeric($code) || $code === '200' || ! in_array($response['status'] ?? null, ['Failed', 'Unauthorized'], true)) {
+            return null;
+        }
+
+        $text = $this->replyString($response['responseResult'] ?? null) ?? '';
+
+        return match (true) {
+            $code === '401' => FailureReason::AuthenticationFailed,
+            preg_match('/\b(balance|credit)\b/i', $text) === 1 => FailureReason::InsufficientBalance,
+            preg_match('/invalid\b.*\bmobile|mobile\b.*\binvalid/i', $text) === 1 => FailureReason::InvalidPhoneNumber,
+            preg_match('/\bsender/i', $text) === 1 => FailureReason::SenderRejected,
+            preg_match('/\bip\b|white-?list/i', $text) === 1 => FailureReason::AuthenticationFailed,
+            default => FailureReason::ProviderError,
+        };
     }
 
     public function getName(): string
