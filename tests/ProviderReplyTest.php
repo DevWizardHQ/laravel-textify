@@ -316,3 +316,13 @@ it('uses the default sender when the configured one is blank', function (string 
     [SasBulkSmsProvider::class, 'callerID', '0'],
     [MimSmsProvider::class, 'SenderName', 'MiMSMS'],
 ])->with(['', '  ']);
+
+it('takes only a 100x to 103x number as a BulkSMSBD error code', function (string $body) {
+    expect(bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->getBalance())->toBe((float) $body);
+})->with(['1500', '1040', '1999']);
+
+it('names a bare BulkSMSBD error code', function () {
+    $provider = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], '1011'));
+
+    expect(fn () => $provider->getBalance())->toThrow(TextifyException::class, 'User Id not found');
+});

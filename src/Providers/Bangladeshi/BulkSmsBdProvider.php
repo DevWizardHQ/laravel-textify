@@ -189,8 +189,8 @@ class BulkSmsBdProvider extends BaseProvider
         $data = json_decode($body, true);
         $balance = is_array($data) ? ($data['balance'] ?? null) : $body;
 
-        if (! is_numeric($balance) || (! is_array($data) && preg_match('/^1\d{3}$/', $body) === 1)) {
-            throw $this->balanceError($this->errorText($data['error_message'] ?? null));
+        if (! is_numeric($balance) || (! is_array($data) && preg_match('/^10[0-3]\d$/', $body) === 1)) {
+            throw $this->balanceError($this->errorText($data['error_message'] ?? null) ?? self::ERROR_MESSAGES[$body] ?? null);
         }
 
         return (float) $balance;
