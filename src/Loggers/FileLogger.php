@@ -7,13 +7,13 @@ namespace DevWizard\Textify\Loggers;
 use DevWizard\Textify\Contracts\TextifyLoggerInterface;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
-use Illuminate\Support\Facades\Log;
+use DevWizard\Textify\Support\SafeLog;
 
 class FileLogger implements TextifyLoggerInterface
 {
     public function logSending(TextifyMessage $message, string $provider): void
     {
-        Log::info('SMS Sending', [
+        SafeLog::write('info', 'SMS Sending', [
             'message_id' => $message->getId(),
             'provider' => $provider,
             'to' => $message->getTo(),
@@ -26,7 +26,7 @@ class FileLogger implements TextifyLoggerInterface
 
     public function logSent(TextifyMessage $message, TextifyResponse $response, string $provider): void
     {
-        Log::info('SMS Sent Successfully', [
+        SafeLog::write('info', 'SMS Sent Successfully', [
             'message_id' => $message->getId(),
             'provider_message_id' => $response->getMessageId(),
             'provider' => $provider,
@@ -40,7 +40,7 @@ class FileLogger implements TextifyLoggerInterface
 
     public function logFailed(TextifyMessage $message, TextifyResponse $response, string $provider): void
     {
-        Log::error('SMS Failed', [
+        SafeLog::write('error', 'SMS Failed', [
             'message_id' => $message->getId(),
             'provider' => $provider,
             'to' => $message->getTo(),
@@ -54,7 +54,7 @@ class FileLogger implements TextifyLoggerInterface
 
     public function updateStatus(string $messageId, string $status, array $metadata = []): void
     {
-        Log::info('SMS Status Updated', [
+        SafeLog::write('info', 'SMS Status Updated', [
             'message_id' => $messageId,
             'status' => $status,
             'metadata' => $metadata,

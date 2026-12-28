@@ -52,6 +52,12 @@ class TextifyActivity extends Model
         'updated_at' => 'datetime',
     ];
 
+    public static function inSavepoint(\Closure $write): void
+    {
+        $connection = (new self)->getConnection();
+        $connection->transactionLevel() > 0 ? $connection->transaction($write) : $write();
+    }
+
     public static function mergeStatus(string $messageId, string $status, array $metadata): void
     {
         foreach (static::query()->where('message_id', $messageId)->get() as $activity) {

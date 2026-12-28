@@ -8,14 +8,14 @@ use DevWizard\Textify\Contracts\ActivityTrackerInterface;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Models\TextifyActivity;
-use Exception;
+use DevWizard\Textify\Support\SafeLog;
 
 class DatabaseActivityTracker implements ActivityTrackerInterface
 {
     public function trackSending(TextifyMessage $message, string $provider): void
     {
         try {
-            TextifyActivity::create([
+            TextifyActivity::inSavepoint(fn () => TextifyActivity::create([
                 'message_id' => $message->getId(),
                 'provider' => $provider,
                 'to' => $message->getTo(),
@@ -25,43 +25,36 @@ class DatabaseActivityTracker implements ActivityTrackerInterface
                 'success' => false,
                 'metadata' => $message->getMetadata(),
                 'sent_at' => null,
-            ]);
-        } catch (Exception $e) {
-            logger()->error('Failed to track SMS sending to database: '.$e->getMessage(), [
-                'message_id' => $message->getId(),
-                'provider' => $provider,
-                'to' => $message->getTo(),
-            ]);
+            ]));
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Failed to track SMS sending to database', ['message_id' => $message->getId(), 'provider' => $provider, 'exception' => $e::class, 'error' => SafeLog::cause($e)]);
         }
     }
 
     public function trackSent(TextifyMessage $message, TextifyResponse $response, string $provider): void
     {
         try {
-            $this->updateOrCreateActivity($message, $response, $provider, 'sent', true);
-        } catch (Exception $e) {
-            logger()->error('Failed to track successful SMS to database: '.$e->getMessage());
+            TextifyActivity::inSavepoint(fn () => $this->updateOrCreateActivity($message, $response, $provider, 'sent', true));
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Failed to track successful SMS to database', ['message_id' => $message->getId(), 'provider' => $provider, 'exception' => $e::class, 'error' => SafeLog::cause($e)]);
         }
     }
 
     public function trackFailed(TextifyMessage $message, TextifyResponse $response, string $provider): void
     {
         try {
-            $this->updateOrCreateActivity($message, $response, $provider, 'failed', false);
-        } catch (Exception $e) {
-            logger()->error('Failed to track failed SMS to database: '.$e->getMessage());
+            TextifyActivity::inSavepoint(fn () => $this->updateOrCreateActivity($message, $response, $provider, 'failed', false));
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Failed to track failed SMS to database', ['message_id' => $message->getId(), 'provider' => $provider, 'exception' => $e::class, 'error' => SafeLog::cause($e)]);
         }
     }
 
     public function updateStatus(string $messageId, string $status, array $metadata = []): void
     {
         try {
-            TextifyActivity::mergeStatus($messageId, $status, $metadata);
-        } catch (Exception $e) {
-            logger()->error('Failed to update SMS status in database: '.$e->getMessage(), [
-                'message_id' => $messageId,
-                'status' => $status,
-            ]);
+            TextifyActivity::inSavepoint(fn () => TextifyActivity::mergeStatus($messageId, $status, $metadata));
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Failed to update SMS status in database', ['message_id' => $messageId, 'status' => $status, 'exception' => $e::class, 'error' => SafeLog::cause($e)]);
         }
     }
 
@@ -90,8 +83,8 @@ class DatabaseActivityTracker implements ActivityTrackerInterface
                 ->limit($limit)
                 ->get()
                 ->toArray();
-        } catch (Exception $e) {
-            logger()->error('Failed to retrieve SMS activities from database: '.$e->getMessage());
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Failed to retrieve SMS activities from database', ['exception' => $e::class, 'error' => SafeLog::cause($e)]);
 
             return [];
         }
@@ -116,8 +109,8 @@ class DatabaseActivityTracker implements ActivityTrackerInterface
                 'failed' => $failed,
                 'success_rate' => $total > 0 ? round(($successful / $total) * 100, 2) : 0,
             ];
-        } catch (Exception $e) {
-            logger()->error('Failed to get SMS stats from database: '.$e->getMessage());
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Failed to get SMS stats from database', ['exception' => $e::class, 'error' => SafeLog::cause($e)]);
 
             return [
                 'total' => 0,
@@ -148,6 +141,10 @@ class DatabaseActivityTracker implements ActivityTrackerInterface
             'metadata' => [...$message->getMetadata(), ...$response->getMetadata()],
             'sent_at' => $success ? now() : null,
         ];
+
+        if ($response->getMessageId() !== null) {
+            $data['metadata']['provider_message_id'] = $response->getMessageId();
+        }
 
         $updated = TextifyActivity::where('message_id', $message->getId())->update($data);
 

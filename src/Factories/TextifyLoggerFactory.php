@@ -12,9 +12,9 @@ use InvalidArgumentException;
 
 class TextifyLoggerFactory
 {
-    public static function create(string $driver): TextifyLoggerInterface
+    public static function create(?string $driver): TextifyLoggerInterface
     {
-        return match ($driver) {
+        return match ($driver ?? 'null') {
             'database' => new DatabaseLogger,
             'file' => new FileLogger,
             'null' => new NullLogger,
@@ -30,8 +30,6 @@ class TextifyLoggerFactory
             return new NullLogger;
         }
 
-        $driver = $config['driver'] ?? 'file';
-
-        return self::create($driver);
+        return self::create(array_key_exists('driver', $config) ? $config['driver'] : 'file');
     }
 }

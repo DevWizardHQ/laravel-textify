@@ -22,6 +22,13 @@ final class SafeLog
         }
     }
 
+    public static function cause(\Throwable $exception): string
+    {
+        return $exception instanceof \PDOException
+            ? 'SQLSTATE '.$exception->getCode()
+            : self::redact($exception->getMessage());
+    }
+
     public static function redact(string $message): string
     {
         return preg_replace('~(https?://[^\s`"\'<>?#]*)[?#][^\s`]*~i', '$1', $message) ?? '';
