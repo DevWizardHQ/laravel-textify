@@ -118,3 +118,30 @@ it('leaves a subclass of a literal-named provider as it is', function () {
 
     expect(get_class(Textify::manager()->getDriver('sub')))->toBe($custom::class);
 });
+
+it('leaves an app subclass of a built-in provider as it is', function (string $driver, object $custom, string $name) {
+    config()->set('textify.providers.app_account', [
+        'driver' => $driver, 'class' => $custom::class, 'username' => 'u', 'apikey' => 'k', 'api_key' => 'k', 'sender_id' => 's',
+    ]);
+    $provider = Textify::manager()->getDriver('app_account');
+
+    expect(get_class($provider))->toBe($custom::class)
+        ->and($provider->getName())->toBe($name);
+})->with([
+    'own name' => ['mimsms', fn () => new class(['username' => 'u', 'apikey' => 'k', 'sender_id' => 's']) extends MimSmsProvider
+    {
+        protected string $name = 'mine';
+    }, 'mine'],
+    'readonly name' => ['dhorola', fn () => new class(['api_key' => 'k', 'sender_id' => 's']) extends DhorolaSmsProvider
+    {
+        public readonly string $name;
+    }, 'dhorola'],
+]);
+
+it('leaves a provider object passed in the config as it is', function () {
+    $passed = new ArrayProvider;
+    config()->set('textify.providers.passed', ['class' => $passed]);
+
+    expect(Textify::manager()->getDriver('passed'))->toBe($passed)
+        ->and($passed->getName())->toBe('array');
+});

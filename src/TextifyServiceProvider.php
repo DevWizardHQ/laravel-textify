@@ -24,7 +24,6 @@ use DevWizard\Textify\Providers\Global\NexmoProvider;
 use DevWizard\Textify\Providers\Global\TwilioPlaceholderProvider;
 use DevWizard\Textify\Providers\Global\TwilioProvider;
 use DevWizard\Textify\Providers\LogProvider;
-use DevWizard\Textify\Providers\TextifyProvider;
 use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Facades\Notification;
@@ -96,10 +95,9 @@ class TextifyServiceProvider extends PackageServiceProvider
 
     private function named(TextifyProviderInterface $provider, string $name, array $config): TextifyProviderInterface
     {
-        $class = (new \ReflectionMethod($provider, 'getName'))->getDeclaringClass();
-
-        if (! str_starts_with($class->getName(), __NAMESPACE__.'\\Providers\\')
-            || $class->getName() === TextifyProvider::class
+        if (is_object($config['class'] ?? null)
+            || ! str_starts_with($provider::class, __NAMESPACE__.'\\Providers\\')
+            || (new \ReflectionClass($provider))->isAnonymous()
             || $provider->getName() === $name) {
             return $provider;
         }
@@ -127,9 +125,7 @@ class TextifyServiceProvider extends PackageServiceProvider
             default => $provider,
         };
 
-        if (property_exists($provider, 'name')) {
-            (new \ReflectionProperty($provider, 'name'))->setValue($provider, $name);
-        }
+        (new \ReflectionProperty($provider, 'name'))->setValue($provider, $name);
 
         return $provider;
     }
