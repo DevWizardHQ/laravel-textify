@@ -8,6 +8,7 @@ use DevWizard\Textify\Contracts\TextifyManagerInterface;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Routing\RoutingConfig;
+use Illuminate\Notifications\AnonymousNotifiable;
 use Illuminate\Notifications\Notification;
 
 /**
@@ -50,7 +51,7 @@ class TextifyChannel
         /** @var mixed $textifyData */
         $textifyData = $notification->toTextify($notifiable);
 
-        if (! $textifyData) {
+        if (! $textifyData && $textifyData !== '0') {
             return null;
         }
 
@@ -58,6 +59,10 @@ class TextifyChannel
         $phoneNumber = $this->getPhoneNumber($notifiable, $notification);
 
         if (! $phoneNumber) {
+            if ($this->hasRouteMethod($notifiable)) {
+                return null;
+            }
+
             throw new TextifyException(
                 'Unable to determine phone number for notification. '.
                     'Implement routeNotificationForTextify() or getTextifyPhoneNumber() method, or ensure phone_number attribute exists.'
@@ -66,7 +71,7 @@ class TextifyChannel
 
         // Prepare the SMS data
         $message = $this->getMessage($textifyData);
-        if (! $message || trim($message) === '') {
+        if ($message === null || trim($message) === '') {
             throw new TextifyException('SMS message is required for Textify notifications.');
         }
 
@@ -103,23 +108,17 @@ class TextifyChannel
      */
     protected function getPhoneNumber($notifiable, Notification $notification): ?string
     {
-        // First try the route notification method (most specific)
-        if (method_exists($notifiable, 'routeNotificationForTextify')) {
-            $phoneNumber = $notifiable->routeNotificationForTextify($notification);
-            if (! empty($phoneNumber)) {
-                return $this->stringify($phoneNumber);
-            }
+        if ($this->hasRouteMethod($notifiable)) {
+            $phoneNumber = match (true) {
+                $notifiable instanceof AnonymousNotifiable => $notifiable->routeNotificationFor('textify'),
+                method_exists($notifiable, 'routeNotificationForTextify') => $notifiable->routeNotificationForTextify($notification),
+                default => $notifiable->getTextifyPhoneNumber(),
+            };
+
+            return empty($phoneNumber) ? null : $this->stringify($phoneNumber);
         }
 
-        // Then try the custom getTextifyPhoneNumber method
-        if (method_exists($notifiable, 'getTextifyPhoneNumber')) {
-            $phoneNumber = $notifiable->getTextifyPhoneNumber();
-            if (! empty($phoneNumber)) {
-                return $this->stringify($phoneNumber);
-            }
-        }
-
-        // Then try common phone number attributes (ordered by priority)
+        // Try common phone number attributes (ordered by priority)
         $phoneAttributes = ['phone_number', 'phone', 'mobile', 'phn', 'mobile_number', 'cell'];
 
         foreach ($phoneAttributes as $attribute) {
@@ -129,6 +128,15 @@ class TextifyChannel
         }
 
         return null;
+    }
+
+    private function hasRouteMethod(mixed $notifiable): bool
+    {
+        if ($notifiable instanceof AnonymousNotifiable) {
+            return isset($notifiable->routes['textify']);
+        }
+
+        return method_exists($notifiable, 'routeNotificationForTextify') || method_exists($notifiable, 'getTextifyPhoneNumber');
     }
 
     private function stringify(mixed $phoneNumber): mixed
@@ -210,7 +218,8 @@ class TextifyChannel
     {
         $metadata = match (true) {
             is_array($textifyData) => $textifyData['metadata'] ?? [],
-            is_object($textifyData) && method_exists($textifyData, 'getMetadata') => $textifyData->getMetadata(),
+            is_object($textifyData) && is_callable([$textifyData, 'getMetadata']) => $textifyData->getMetadata(),
+            is_object($textifyData) => $textifyData->metadata ?? [],
             default => [],
         };
 

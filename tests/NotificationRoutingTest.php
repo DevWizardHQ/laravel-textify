@@ -104,3 +104,121 @@ it('treats a blank driver as no driver', function (string|array $driver) {
     expect(ArrayProvider::getMessages())->toHaveCount(1)
         ->and($fakes['a']->sent)->toBe([]);
 })->with(['', '  ', [[]], [['', ' ']]]);
+
+it('sends nothing when a route method returns no number', function (object $notifiable) {
+    $fakes = notificationFakes();
+
+    $response = notificationSend(['message' => 'Hi', 'driver' => 'a'], $notifiable);
+
+    expect($response)->toBeNull()->and($fakes['a']->sent)->toBe([]);
+})->with([
+    'route method null' => [fn () => new class
+    {
+        public string $phone_number = '01712345678';
+
+        public function routeNotificationForTextify($notification): ?string
+        {
+            return null;
+        }
+    }],
+    'route method empty, custom method has a number' => [fn () => new class
+    {
+        public function routeNotificationForTextify($notification): string
+        {
+            return '';
+        }
+
+        public function getTextifyPhoneNumber(): string
+        {
+            return '01712345678';
+        }
+    }],
+    'custom method null' => [fn () => new class
+    {
+        public string $phone = '01712345678';
+
+        public function getTextifyPhoneNumber(): ?string
+        {
+            return null;
+        }
+    }],
+]);
+
+it('sends an on-demand notification', function () {
+    $fakes = notificationFakes();
+    $notification = new class extends Notification
+    {
+        public function via($notifiable): array
+        {
+            return ['textify'];
+        }
+
+        public function toTextify($notifiable): array
+        {
+            return ['message' => 'Hi', 'driver' => 'a'];
+        }
+    };
+
+    Illuminate\Support\Facades\Notification::route('textify', '01712345678')->notify($notification);
+
+    expect($fakes['a']->sent)->toHaveCount(1)
+        ->and($fakes['a']->sent[0]->to)->toBe('01712345678');
+});
+
+it('reads metadata only where it is reachable', function (object $data, array $expected) {
+    config()->set('textify.default', 'a');
+    $fakes = notificationFakes();
+
+    notificationSend($data);
+
+    expect($fakes['a']->sent[0]->metadata)->toBe($expected);
+})->with([
+    'protected method and public property' => [fn () => new class
+    {
+        public string $message = 'Hi';
+
+        public string $driver = 'a';
+
+        public array $metadata = ['order' => 7];
+
+        protected function getMetadata(): array
+        {
+            return ['hidden' => true];
+        }
+    }, ['order' => 7]],
+    'protected method only' => [fn () => new class
+    {
+        public string $message = 'Hi';
+
+        public string $driver = 'a';
+
+        protected function getMetadata(): array
+        {
+            return ['hidden' => true];
+        }
+    }, []],
+    'value that is not an array' => [fn () => new class
+    {
+        public string $message = 'Hi';
+
+        public string $driver = 'a';
+
+        public string $metadata = 'order 7';
+    }, []],
+]);
+
+it('sends the message "0"', function (mixed $data) {
+    config()->set('textify.default', 'a');
+    $fakes = notificationFakes();
+
+    $response = notificationSend($data);
+
+    $sent = [...array_column(ArrayProvider::getMessages(), 'message'), ...array_column($fakes['a']->sent, 'message')];
+
+    expect($response->isSuccessful())->toBeTrue()->and($sent)->toBe(['0']);
+})->with([
+    'string' => ['0'],
+    'array' => [['message' => '0', 'driver' => 'a']],
+    'with metadata' => [['message' => '0', 'driver' => 'a', 'metadata' => ['order' => 7]]],
+    'object' => [fn () => TextifyMessage::create('0', driver: 'a')],
+]);
