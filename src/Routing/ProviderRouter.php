@@ -15,6 +15,8 @@ use Illuminate\Support\Facades\Cache;
 
 final class ProviderRouter
 {
+    private static ?\WeakMap $thrown = null;
+
     private Closure $random;
 
     private bool $problemsReported = false;
@@ -31,6 +33,12 @@ final class ProviderRouter
         ?Closure $random = null,
     ) {
         $this->random = $random ?? fn (int $max): int => random_int(1, $max);
+    }
+
+    /** @internal */
+    public static function failureFor(\Throwable $exception): ?TextifyResponse
+    {
+        return self::$thrown[$exception] ?? null;
     }
 
     /**
@@ -174,6 +182,9 @@ final class ProviderRouter
         }
 
         if ($last instanceof \Throwable) {
+            self::$thrown ??= new \WeakMap;
+            self::$thrown[$last] = $response->withRouting($lastName, $attempts);
+
             throw $last;
         }
 
@@ -205,7 +216,8 @@ final class ProviderRouter
         }
     }
 
-    private function emptyPool(?array $fallbacks): TextifyException
+    /** @internal */
+    public function emptyPool(?array $fallbacks): TextifyException
     {
         if ($this->config->active === [] && $this->config->reserve === [] && RoutingConfig::names($fallbacks) === []) {
             return TextifyException::providerNotFound('No default provider configured');

@@ -10,6 +10,8 @@ use DevWizard\Textify\Facades\Textify;
 use DevWizard\Textify\Jobs\SendTextifyJob;
 use DevWizard\Textify\Tests\Support\FakeProvider;
 use DevWizard\Textify\TextifyManager;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Psr7\Request;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Queue;
 
@@ -196,7 +198,6 @@ it('does not retry an earlier possibly sent attempt through provider_errors', fu
     config()->set('textify.fallback', 'b');
     config()->set('textify.fallback_on_timeout', true);
     config()->set('textify.queue.retry.provider_errors', true);
-    config()->set('textify.queue.retry.connection_errors', false);
     queueFakes([
         'a' => [queueDown($code, $code === TextifyResponse::ERROR_TIMEOUT ? null : 'UNCONFIRMED')],
         'b' => [queueDown()],
@@ -274,4 +275,91 @@ it('gives the job exception the last provider tried', function () {
     Textify::to('01711111111')->message('Hi')->queue();
 
     expect(fn () => runQueued())->toThrow(fn (TextifyException $e) => expect($e->getProvider())->toBe('b'));
+});
+
+it('applies the retry rule to a provider that throws', function (Throwable $thrown, bool $retried) {
+    config()->set('textify.default', 'a');
+    queueFakes(['a' => [$thrown]]);
+
+    Textify::to('01711111111')->message('Hi')->queue();
+    $job = queuedJob();
+
+    if ($retried) {
+        expect(fn () => $job->handle())->toThrow($thrown::class, $thrown->getMessage());
+        $job->assertNotFailed();
+    } else {
+        $job->handle();
+        $job->assertFailedWith($thrown);
+    }
+})->with([
+    'type error' => [fn () => new TypeError('bad reply'), false],
+    'read timeout' => [fn () => new ConnectException('cURL error 28: Operation timed out after 30000 ms with 0 bytes received', new Request('POST', 'x')), false],
+    'connect phase' => [fn () => new ConnectException('cURL error 7: Failed to connect', new Request('POST', 'x')), true],
+]);
+
+it('gives a direct caller the original exception', function () {
+    config()->set('textify.default', 'a');
+    queueFakes(['a' => [$thrown = new TypeError('bad reply')]]);
+
+    expect(fn () => Textify::send('01711111111', 'Hi'))->toThrow(TypeError::class, 'bad reply');
+});
+
+it('rethrows a provider factory error', function () {
+    config()->set('textify.default', 'a');
+    app('textify.manager')->extend('a', fn () => throw new RuntimeException('no keys'));
+
+    Textify::to('01711111111')->message('Hi')->queue();
+    $job = queuedJob();
+
+    expect(fn () => $job->handle())->toThrow(RuntimeException::class, 'no keys');
+    $job->assertNotFailed();
+});
+
+it('ignores earlier attempts after an unmapped final code', function () {
+    config()->set('textify.default', 'a');
+    config()->set('textify.fallback', 'b');
+    queueFakes(['a' => [queueDown()], 'b' => [queueDown('208')]]);
+
+    Textify::to('01711111111')->message('Hi')->queue();
+
+    runQueued()->assertFailed();
+});
+
+it('keeps a reserve that is not registered on the manager', function (array $config, array $fallbacks) {
+    (new TextifyManager($config))->to('01711111111')->message('Hi')->queue();
+
+    expect(queuedJob()->fallbacks)->toBe($fallbacks);
+})->with([
+    'unregistered' => [['default' => 'b', 'fallback' => 'c, d'], ['c', 'd']],
+    'local dropped' => [['default' => 'b', 'fallback' => ['log', 'c', 'array']], ['c']],
+    'local active' => [['default' => 'log', 'fallback' => 'array'], ['array']],
+    'wrong type' => [['default' => 'b', 'fallback' => 5], []],
+]);
+
+it('queues a reserve standing in for an unregistered manager', function () {
+    (new TextifyManager(['fallback' => 'log,c']))->to('01711111111')->message('Hi')->queue();
+
+    expect(queuedJob()->provider)->toBe('c')
+        ->and(queuedJob()->fallbacks)->toBe(['c']);
+});
+
+it('refuses to queue when only a local reserve is left', function () {
+    config()->set('textify.default', 'typo');
+    config()->set('textify.fallback', 'log');
+
+    expect(fn () => Textify::to('01711111111')->message('Hi')->queue())
+        ->toThrow(TextifyException::class, 'No usable SMS provider.');
+    Queue::assertNothingPushed();
+});
+
+it('names the last provider tried by a balanced job', function () {
+    config()->set('textify.default', 'a');
+    config()->set('textify.fallback', 'b');
+    Event::fake();
+    queueFakes();
+
+    Textify::to('01711111111')->message('Hi')->queue();
+    queuedJob()->failed(new TextifyException('failed', 0, null, 'b'));
+
+    Event::assertDispatched(TextifyJobFailed::class, fn (TextifyJobFailed $event): bool => $event->getProvider() === 'b');
 });

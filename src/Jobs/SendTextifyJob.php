@@ -10,6 +10,7 @@ use DevWizard\Textify\Events\TextifyJobFailed;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Facades\Textify;
 use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Routing\ProviderRouter;
 use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -66,11 +67,24 @@ class SendTextifyJob implements ShouldQueue
             $textify = $textify->fallback($this->fallbacks);
         }
 
-        $response = $textify->send(
-            [['to' => $this->message->to, 'message' => $this->message->message, 'metadata' => $this->message->metadata]],
-            null,
-            $this->sender ?? $this->message->from
-        );
+        try {
+            $response = $textify->send(
+                [['to' => $this->message->to, 'message' => $this->message->message, 'metadata' => $this->message->metadata]],
+                null,
+                $this->sender ?? $this->message->from
+            );
+        } catch (\Throwable $exception) {
+            $failure = ProviderRouter::failureFor($exception) ?? throw $exception;
+
+            if ($this->isRetryable($failure)) {
+                throw $exception;
+            }
+
+            $this->fail($exception);
+
+            return;
+        }
+
         $response = is_array($response) ? $response[0] : $response;
 
         if (! $response instanceof TextifyResponse || ! $response->isFailed()) {
@@ -93,9 +107,10 @@ class SendTextifyJob implements ShouldQueue
 
     private function isRetryable(TextifyResponse $response): bool
     {
-        $maybeSent = [TextifyResponse::ERROR_TIMEOUT, 'UNCONFIRMED'];
+        $final = FailureReason::fromResponse($response)?->value;
+        $reasons = [$final, ...array_column($response->getAttempts(), 'failure_reason')];
 
-        if (in_array(FailureReason::fromResponse($response)?->value, $maybeSent, true)) {
+        if (array_intersect($reasons, [TextifyResponse::ERROR_TIMEOUT, 'UNCONFIRMED']) !== []) {
             return $this->shouldRetry(TextifyResponse::ERROR_TIMEOUT);
         }
 
@@ -103,10 +118,12 @@ class SendTextifyJob implements ShouldQueue
             return true;
         }
 
-        foreach ($response->getAttempts() as $attempt) {
-            $code = in_array($attempt['failure_reason'], $maybeSent, true) ? TextifyResponse::ERROR_TIMEOUT : $attempt['error_code'];
+        if ($final === null) {
+            return false;
+        }
 
-            if ($this->shouldRetry($code)) {
+        foreach ($response->getAttempts() as $attempt) {
+            if ($this->shouldRetry($attempt['error_code'])) {
                 return true;
             }
         }
@@ -142,7 +159,7 @@ class SendTextifyJob implements ShouldQueue
     {
         $provider = $this->provider;
 
-        if (str_contains($provider, ',') && $exception instanceof TextifyException) {
+        if (($this->balanced || str_contains($provider, ',')) && $exception instanceof TextifyException) {
             $provider = $exception->getProvider() ?: $provider;
         }
 

@@ -359,10 +359,17 @@ class TextifyManager implements TextifyManagerInterface
 
         if ($names === null) {
             $config = $this->routingConfig();
-            $names = $config->active ?: $config->reserve;
+            $real = fn (string $name): bool => ! $config->isLocal($name);
+            $reserve = $this->liveConfig ? $config->reserve : $this->configuredNames('fallback');
+            $names = $config->active ?: array_values(array_filter($fallbacks ?? $reserve, $real));
+
+            if ($names === [] && [...$this->configuredNames('default'), ...$this->configuredNames('fallback')] !== []) {
+                throw $this->router()->emptyPool($fallbacks);
+            }
 
             if (! $this->liveConfig && $names !== []) {
-                $fallbacks ??= $config->reserve;
+                $localActive = $config->active !== [] && array_filter($config->active, $real) === [];
+                $fallbacks ??= $localActive ? $reserve : array_values(array_filter($reserve, $real));
             }
         }
 
@@ -385,6 +392,14 @@ class TextifyManager implements TextifyManagerInterface
         }
 
         return dispatch($job);
+    }
+
+    /** @return list<string> */
+    private function configuredNames(string $key): array
+    {
+        $value = $this->config()[$key] ?? null;
+
+        return is_string($value) || is_array($value) ? RoutingConfig::names($value) : [];
     }
 
     protected function firstProvider(): ?string
