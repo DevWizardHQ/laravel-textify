@@ -8,6 +8,7 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
 
 class BulkSmsBdProvider extends BaseProvider
 {
@@ -95,7 +96,7 @@ class BulkSmsBdProvider extends BaseProvider
 
             return ['response' => $text];
         } catch (\Exception $e) {
-            throw new \Exception('BulkSMSBD API request failed: '.$e->getMessage(), 0, $e);
+            throw new \Exception('BulkSMSBD API request failed: '.SafeLog::redact($e->getMessage()), 0, $e);
         }
     }
 

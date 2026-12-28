@@ -8,6 +8,7 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\Exception\GuzzleException;
 
 class DhorolaSmsProvider extends BaseProvider
@@ -93,7 +94,7 @@ class DhorolaSmsProvider extends BaseProvider
 
             return $this->decodeReply($response->getBody()->getContents());
         } catch (GuzzleException $e) {
-            throw new \Exception('Dhorola SMS API request failed: '.$e->getMessage(), 0, $e);
+            throw new \Exception('Dhorola SMS API request failed: '.SafeLog::redact($e->getMessage()), 0, $e);
         }
     }
 

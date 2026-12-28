@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DevWizard\Textify\Events;
 
 use DevWizard\Textify\DTOs\TextifyMessage;
+use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Foundation\Events\Dispatchable;
 use Illuminate\Queue\SerializesModels;
@@ -86,7 +87,7 @@ class TextifyJobFailed
      */
     public function getErrorMessage(): string
     {
-        return $this->exception->getMessage();
+        return SafeLog::redact($this->exception->getMessage());
     }
 
     /**
@@ -107,7 +108,7 @@ class TextifyJobFailed
             'to' => $this->message->getTo(),
             'from' => $this->message->getFrom(),
             'provider' => $this->provider,
-            'error_message' => $this->exception->getMessage(),
+            'error_message' => SafeLog::redact($this->exception->getMessage()),
             'error_code' => $this->exception->getCode(),
             'error_file' => $this->exception->getFile(),
             'error_line' => $this->exception->getLine(),

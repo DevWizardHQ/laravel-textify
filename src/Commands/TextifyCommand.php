@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DevWizard\Textify\Commands;
 
 use DevWizard\Textify\Facades\Textify;
+use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Console\Command;
 
 class TextifyCommand extends Command
@@ -54,7 +55,7 @@ class TextifyCommand extends Command
 
             return self::SUCCESS;
         } catch (\Exception $e) {
-            $this->error('❌ An error occurred: '.$e->getMessage());
+            $this->error('❌ An error occurred: '.SafeLog::redact($e->getMessage()));
 
             return self::FAILURE;
         }

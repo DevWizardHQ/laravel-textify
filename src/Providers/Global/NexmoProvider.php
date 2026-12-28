@@ -9,6 +9,7 @@ use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\HandlerStack;
 use Psr\Http\Message\RequestInterface;
 use Psr\Http\Message\ResponseInterface;
@@ -62,7 +63,7 @@ class NexmoProvider extends BaseProvider
             $basic = new Basic($this->config['api_key'], $this->config['api_secret']);
             $this->vonageClient = new Client($basic, [], $this->buildHttpClient());
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to initialize Vonage client: '.$e->getMessage());
+            throw new TextifyException('Failed to initialize Vonage client: '.SafeLog::redact($e->getMessage()));
         }
     }
 
@@ -156,7 +157,7 @@ class NexmoProvider extends BaseProvider
                 'message_count' => count($collection), // Total message parts
             ];
         } catch (\Exception $e) {
-            throw new TextifyException('Vonage SMS sending failed: '.$e->getMessage(), previous: $e);
+            throw new TextifyException('Vonage SMS sending failed: '.SafeLog::redact($e->getMessage()), previous: $e);
         }
     }
 
@@ -224,7 +225,7 @@ class NexmoProvider extends BaseProvider
 
             return (float) $response->getBalance();
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to retrieve Vonage account balance: '.$e->getMessage());
+            throw new TextifyException('Failed to retrieve Vonage account balance: '.SafeLog::redact($e->getMessage()));
         }
     }
 

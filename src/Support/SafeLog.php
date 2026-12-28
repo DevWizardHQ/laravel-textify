@@ -15,4 +15,9 @@ final class SafeLog
         } catch (\Throwable) {
         }
     }
+
+    public static function redact(string $message): string
+    {
+        return preg_replace('~(https?://[^\s`"\'<>?#]*)[?#][^\s`]*~i', '$1', $message) ?? '';
+    }
 }

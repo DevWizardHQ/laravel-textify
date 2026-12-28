@@ -210,14 +210,14 @@ abstract class BaseProvider implements TextifyProviderInterface
                 SafeLog::write('error', 'Textify failed after the provider replied', [
                     'provider' => $this->getName(),
                     'provider_message_id' => $response->getMessageId(),
-                    'error' => $e->getMessage(),
+                    'error' => SafeLog::redact($e->getMessage()),
                 ]);
 
                 return $response;
             }
 
             $response = TextifyResponse::failed(
-                errorMessage: $e->getMessage(),
+                errorMessage: SafeLog::redact($e->getMessage()),
                 errorCode: $this->classifySendException($e),
                 failureReason: $this->failureReasonFor($e)->value
             );
@@ -228,8 +228,8 @@ abstract class BaseProvider implements TextifyProviderInterface
             // Log exception for debugging
             SafeLog::write('error', 'Textify sending failed with exception', [
                 'provider' => $this->getName(),
-                'to' => $message->to,
-                'error' => $e->getMessage(),
+                'message_id' => $message->getId(),
+                'error' => SafeLog::redact($e->getMessage()),
                 'trace' => $e->getTraceAsString(),
             ]);
 
@@ -246,7 +246,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         } catch (\Throwable $e) {
             SafeLog::write('error', 'Textify could not report a failed SMS', [
                 'provider' => $this->getName(),
-                'error' => $e->getMessage(),
+                'error' => SafeLog::redact($e->getMessage()),
             ]);
         }
     }

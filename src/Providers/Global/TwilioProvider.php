@@ -9,6 +9,7 @@ use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\HandlerStack;
 use Psr\Http\Message\RequestInterface;
 use Twilio\Exceptions\RestException;
@@ -58,7 +59,7 @@ class TwilioProvider extends BaseProvider
                 httpClient: new GuzzleClient($this->buildHttpClient())
             );
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to initialize Twilio client: '.$e->getMessage());
+            throw new TextifyException('Failed to initialize Twilio client: '.SafeLog::redact($e->getMessage()));
         }
     }
 
@@ -125,7 +126,7 @@ class TwilioProvider extends BaseProvider
                 'direction' => $messageInstance->direction,
             ];
         } catch (\Exception $e) {
-            throw new TextifyException('Twilio SMS sending failed: '.$e->getMessage(), previous: $e);
+            throw new TextifyException('Twilio SMS sending failed: '.SafeLog::redact($e->getMessage()), previous: $e);
         }
     }
 
@@ -185,7 +186,7 @@ class TwilioProvider extends BaseProvider
 
             return $message->status;
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to get delivery status: '.$e->getMessage());
+            throw new TextifyException('Failed to get delivery status: '.SafeLog::redact($e->getMessage()));
         }
     }
 
@@ -196,7 +197,7 @@ class TwilioProvider extends BaseProvider
 
             return (float) $balance->balance;
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to retrieve Twilio account balance: '.$e->getMessage());
+            throw new TextifyException('Failed to retrieve Twilio account balance: '.SafeLog::redact($e->getMessage()));
         }
     }
 

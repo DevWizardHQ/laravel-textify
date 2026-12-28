@@ -22,6 +22,7 @@ use DevWizard\Textify\Providers\Global\NexmoProvider;
 use DevWizard\Textify\Providers\Global\TwilioPlaceholderProvider;
 use DevWizard\Textify\Providers\Global\TwilioProvider;
 use DevWizard\Textify\Providers\LogProvider;
+use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Facades\Notification;
 use Spatie\LaravelPackageTools\Package;
@@ -75,7 +76,7 @@ class TextifyServiceProvider extends PackageServiceProvider
                     return $this->createProvider($providerConfig);
                 } catch (\Throwable $e) {
                     throw new \RuntimeException(
-                        "Failed to create SMS provider '{$name}': {$e->getMessage()}. Please check your configuration.",
+                        "Failed to create SMS provider '{$name}': ".SafeLog::redact($e->getMessage()).'. Please check your configuration.',
                         0,
                         $e
                     );

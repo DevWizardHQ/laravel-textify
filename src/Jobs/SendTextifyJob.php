@@ -9,6 +9,7 @@ use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Events\TextifyJobFailed;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Facades\Textify;
+use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
@@ -107,7 +108,7 @@ class SendTextifyJob implements ShouldQueue
             'message_id' => $this->message->getId(),
             'to' => $this->message->to,
             'provider' => $this->provider,
-            'error' => $exception->getMessage(),
+            'error' => SafeLog::redact($exception->getMessage()),
             'trace' => $exception->getTraceAsString(),
         ]);
 

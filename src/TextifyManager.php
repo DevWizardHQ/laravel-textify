@@ -10,6 +10,7 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Jobs\SendTextifyJob;
+use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -396,15 +397,15 @@ class TextifyManager implements TextifyManagerInterface
                 Log::warning('Primary SMS provider threw exception, trying fallback', [
                     'primary_provider' => $this->defaultProvider,
                     'fallback_provider' => $this->fallbackProvider,
-                    'exception' => $e->getMessage(),
+                    'exception' => SafeLog::redact($e->getMessage()),
                 ]);
 
                 try {
                     return $this->via($this->fallbackProvider)->send($to, $message, $from);
                 } catch (\Throwable $fallbackException) {
                     Log::error('Both primary and fallback SMS providers failed', [
-                        'primary_error' => $e->getMessage(),
-                        'fallback_error' => $fallbackException->getMessage(),
+                        'primary_error' => SafeLog::redact($e->getMessage()),
+                        'fallback_error' => SafeLog::redact($fallbackException->getMessage()),
                     ]);
                 }
             }
@@ -476,7 +477,7 @@ class TextifyManager implements TextifyManagerInterface
             return $driver->getBalance();
         } catch (\Exception $e) {
             throw new TextifyException(
-                "Failed to get balance from provider '{$driverName}': ".$e->getMessage(),
+                "Failed to get balance from provider '{$driverName}': ".SafeLog::redact($e->getMessage()),
                 0,
                 $e
             );
