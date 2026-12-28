@@ -5,7 +5,10 @@ declare(strict_types=1);
 namespace DevWizard\Textify\Commands;
 
 use DevWizard\Textify\Commands\Concerns\WritesToTerminalOrLog;
+use DevWizard\Textify\Providers\Global\NexmoPlaceholderProvider;
+use DevWizard\Textify\Providers\Global\TwilioPlaceholderProvider;
 use DevWizard\Textify\Routing\CircuitBreaker;
+use DevWizard\Textify\Routing\ProviderRouter;
 use DevWizard\Textify\Routing\RoutingConfig;
 use DevWizard\Textify\Routing\RoutingStrategy;
 use DevWizard\Textify\Support\SafeLog;
@@ -35,8 +38,9 @@ class RoutingStatusCommand extends Command
             ['missing_sender', $config->skipMissingSender ? 'skip' : 'default'],
         ]);
 
-        $timeouts = $this->showProviders($manager, $config, $pool, $problems);
-        $this->showSenders($config, $pool);
+        $unused = ProviderRouter::unused($config, $config->active, $config->reserve);
+        $timeouts = $this->showProviders($manager, $config, $pool, $unused, $problems);
+        $this->showSenders($config, array_values(array_diff($pool, $unused)));
         $this->checkLimits($config, $timeouts, $problems);
 
         if ($problems === []) {
@@ -56,36 +60,49 @@ class RoutingStatusCommand extends Command
 
     /**
      * @param  list<string>  $pool
+     * @param  list<string>  $unused
      * @param  list<string>  $problems
      * @return array<string, float> timeouts of the providers that can send for real
      */
-    private function showProviders(TextifyManager $manager, RoutingConfig $config, array $pool, array &$problems): array
+    private function showProviders(TextifyManager $manager, RoutingConfig $config, array $pool, array $unused, array &$problems): array
     {
         $breaker = new CircuitBreaker($config->cacheStore, $config->breakerEnabled, $config->breakerThreshold, $config->breakerCooldown);
         $weighted = $config->strategy === RoutingStrategy::Weighted;
         $rows = $timeouts = [];
 
         foreach ($pool as $name) {
-            $active = in_array($name, $config->active, true);
+            $group = match (true) {
+                in_array($name, $unused, true) => 'unused',
+                in_array($name, $config->active, true) => 'active',
+                default => 'reserve',
+            };
             $timeout = null;
 
-            if ($manager->hasProvider($name)) {
+            if ($group !== 'unused' && $manager->hasProvider($name)) {
                 try {
-                    $configured = $manager->getDriver($name)->getConfig()['timeout'] ?? null;
+                    $provider = $manager->getDriver($name);
+                    $configured = $provider->getConfig()['timeout'] ?? null;
                     $timeout = is_numeric($configured) ? (float) $configured : 30.0;
-                } catch (\Throwable $exception) {
-                    $problems[] = SafeLog::redact($exception->getMessage());
-                }
-            }
+                    $package = match (true) {
+                        $provider instanceof TwilioPlaceholderProvider => 'twilio/sdk',
+                        $provider instanceof NexmoPlaceholderProvider => 'vonage/client',
+                        default => null,
+                    };
 
-            if ($timeout !== null && ! $config->isLocal($name)) {
-                $timeouts[$name] = $timeout;
+                    if ($package !== null) {
+                        $problems[] = "{$name} cannot send without its SDK. Install it using: composer require {$package}";
+                    } elseif (! $config->isLocal($name)) {
+                        $timeouts[$name] = $timeout;
+                    }
+                } catch (\Throwable $exception) {
+                    $problems[] = SafeLog::redact($this->maskSecrets($exception->getMessage(), $name));
+                }
             }
 
             $rows[] = [
                 $name,
-                $active ? 'active' : 'reserve',
-                $weighted && $active ? (string) ($config->weights[$name] ?? 0) : '-',
+                $group,
+                $weighted && $group === 'active' ? (string) ($config->weights[$name] ?? 0) : '-',
                 $config->breakerEnabled ? $breaker->state($name) : 'off',
                 $timeout === null ? '-' : (string) $timeout,
             ];
@@ -94,6 +111,19 @@ class RoutingStatusCommand extends Command
         $this->rows(['Provider', 'Group', 'Weight', 'Circuit breaker', 'Timeout'], $rows);
 
         return $timeouts;
+    }
+
+    private function maskSecrets(string $message, string $name): string
+    {
+        $secrets = [];
+
+        foreach ((array) config("textify.providers.{$name}") as $key => $value) {
+            if (preg_match('/(key|password|token|secret)$/i', (string) $key) && (is_string($value) || is_int($value)) && (string) $value !== '') {
+                $secrets[(string) $value] = '***';
+            }
+        }
+
+        return strtr($message, $secrets);
     }
 
     /** @param list<string> $pool */
@@ -122,7 +152,7 @@ class RoutingStatusCommand extends Command
             $problems[] = 'No usable SMS provider is configured.';
         }
 
-        $jobTimeout = (int) config('textify.queue.timeout', 60);
+        $jobTimeout = (int) (config('textify.queue.timeout') ?? 60);
 
         if ($jobTimeout > 0 && $config->maxSeconds >= $jobTimeout) {
             $problems[] = "routing.max_seconds ({$config->maxSeconds}) must be below queue.timeout ({$jobTimeout}).";

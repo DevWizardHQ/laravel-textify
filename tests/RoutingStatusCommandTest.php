@@ -3,6 +3,8 @@
 declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Providers\Global\NexmoPlaceholderProvider;
+use DevWizard\Textify\Providers\Global\TwilioPlaceholderProvider;
 use DevWizard\Textify\Routing\CircuitBreaker;
 use DevWizard\Textify\Routing\FailureReason;
 use DevWizard\Textify\Tests\Support\FakeProvider;
@@ -150,4 +152,68 @@ it('names an unknown driver', function () {
     [$exit, $output] = statusRun('textify:test', ['--to' => '01712345678', '--driver' => 'nope']);
 
     expect($exit)->toBe(1)->and($output)->toContain('nope')->not->toContain('Stack trace');
+});
+
+it('reports a provider whose SDK is missing', function (string $class, string $package) {
+    app('textify.manager')->extend('a', new $class([]));
+
+    [$exit, $output] = statusRun();
+
+    expect($exit)->toBe(1)->and($output)->toContain('Problems', "composer require {$package}");
+})->with([
+    'twilio' => [TwilioPlaceholderProvider::class, 'twilio/sdk'],
+    'vonage' => [NexmoPlaceholderProvider::class, 'vonage/client'],
+]);
+
+it('leaves a local reserve default with an unused real fallback alone', function () {
+    config()->set('textify.default', 'log');
+    config()->set('textify.fallback', 'mimsms');
+    config()->set('textify.providers.mimsms.apikey', null);
+    config()->set('textify.providers.mimsms.username', null);
+    config()->set('textify.senders', ['acme' => ['log' => 'ACME']]);
+
+    [$exit, $output] = statusRun();
+
+    expect($exit)->toBe(0)
+        ->and($output)->toMatch('/\|\s*log\s*\|\s*active\s*\|/')
+        ->toMatch('/\|\s*mimsms\s*\|\s*unused\s*\|\s*-\s*\|\s*closed\s*\|\s*-\s*\|/')
+        ->toMatch('/\|\s*Sender\s*\|\s*log\s*\|\s*\n/')
+        ->not->toContain('Problems');
+});
+
+it('marks a local provider beside a real one as unused', function () {
+    config()->set('textify.default', 'a,log');
+    config()->set('textify.senders', ['acme' => ['a' => 'ACME', 'c' => 'ACME3']]);
+
+    [$exit, $output] = statusRun();
+
+    expect($exit)->toBe(0)
+        ->and($output)->toMatch('/\|\s*log\s*\|\s*unused\s*\|/')
+        ->toMatch('/\|\s*Sender\s*\|\s*a\s*\|\s*c\s*\|\s*\n/');
+});
+
+it('counts a null queue timeout as 60', function () {
+    config()->set('textify.queue.timeout', null);
+    config()->set('textify.routing.max_seconds', 60);
+
+    [$exit, $output] = statusRun();
+
+    expect($exit)->toBe(1)->and($output)->toContain('queue.timeout (60)');
+});
+
+it('masks the configured secrets in a creation error', function (string $key) {
+    config()->set("textify.providers.a.{$key}", 'SECRET-VALUE');
+    app('textify.manager')->extend('a', fn () => throw new RuntimeException('Rejected credential SECRET-VALUE'));
+
+    [$exit, $output] = statusRun();
+
+    expect($exit)->toBe(1)->and($output)->toContain('Rejected credential ***')->not->toContain('SECRET-VALUE');
+})->with(['api_key', 'apikey', 'password', 'token', 'secret', 'auth_token', 'api_secret', 'secretkey']);
+
+it('reports a TypeError from a provider as a failed test', function () {
+    statusFakes(['a' => [new TypeError('bad apikey at https://gate.test/?apikey=SECRET')]]);
+
+    [$exit, $output] = statusRun('textify:test', ['--to' => '01712345678', '--driver' => 'a']);
+
+    expect($exit)->toBe(1)->and($output)->toContain('An error occurred: bad apikey at https://gate.test/')->not->toContain('SECRET');
 });

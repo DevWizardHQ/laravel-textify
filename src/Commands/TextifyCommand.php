@@ -46,7 +46,7 @@ class TextifyCommand extends Command
             $response = $this->withSpinner('Sending SMS...', fn (): TextifyResponse => $driver
                 ? Textify::via($driver)->fallback([])->send($to, $this->option('message'))
                 : Textify::send($to, $this->option('message')));
-        } catch (\Exception $exception) {
+        } catch (\Throwable $exception) {
             $this->failure('An error occurred: '.SafeLog::redact($exception->getMessage()));
 
             return self::FAILURE;

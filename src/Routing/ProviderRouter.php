@@ -59,11 +59,11 @@ final class ProviderRouter
             default => $this->config->reserve,
         };
 
-        $local = array_values(array_filter(array_unique([...$lead, ...$others, ...$reserve]), $this->config->isLocal(...)));
-
-        if ($lead !== [] && array_diff($lead, $local) === []) {
+        if (self::localOnly($this->config, $lead)) {
             return $lead;
         }
+
+        $local = self::unused($this->config, $lead, [...$others, ...$reserve]);
 
         if ($local !== []) {
             SafeLog::write('warning', 'Textify ignores log and array providers next to real ones', ['providers' => $local]);
@@ -80,6 +80,28 @@ final class ProviderRouter
         $ordered = $this->order($lead, array_values(array_diff($lead, $open)));
 
         return array_values(array_unique([...$ordered, ...array_diff($others, $open), ...array_diff($reserve, $open), ...$open]));
+    }
+
+    /**
+     * @internal
+     *
+     * @param  list<string>  $lead
+     * @param  list<string>  $rest
+     * @return list<string> names a send led by this group never uses
+     */
+    public static function unused(RoutingConfig $config, array $lead, array $rest): array
+    {
+        $all = array_values(array_unique([...$lead, ...$rest]));
+
+        return self::localOnly($config, $lead)
+            ? array_values(array_diff($all, $lead))
+            : array_values(array_filter($all, $config->isLocal(...)));
+    }
+
+    /** @param list<string> $lead */
+    private static function localOnly(RoutingConfig $config, array $lead): bool
+    {
+        return $lead !== [] && array_filter($lead, $config->isLocal(...)) === $lead;
     }
 
     public function send(string $to, string $message, string|array|null $from, ?array $via = null, ?array $fallbacks = null, array $metadata = []): TextifyResponse
