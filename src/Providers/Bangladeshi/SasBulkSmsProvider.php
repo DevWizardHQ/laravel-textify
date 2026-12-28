@@ -16,8 +16,7 @@ class SasBulkSmsProvider extends ReveSmsProvider
     {
         return [
             ...parent::getClientConfig(),
-            'base_uri' => $this->config['base_uri'] ?? 'http://sms.sasbulksms.com:3040',
-            'verify' => $this->verifySetting(false),
+            'base_uri' => $this->config['base_uri'] ?? 'https://sms.sasbulksms.com:3050',
         ];
     }
 

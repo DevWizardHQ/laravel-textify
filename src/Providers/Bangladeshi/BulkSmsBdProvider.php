@@ -29,7 +29,7 @@ class BulkSmsBdProvider extends BaseProvider
     {
         return [
             ...parent::getClientConfig(),
-            'base_uri' => $this->config['base_uri'] ?? 'http://bulksmsbd.net',
+            'base_uri' => $this->config['base_uri'] ?? 'https://bulksmsbd.net',
         ];
     }
 

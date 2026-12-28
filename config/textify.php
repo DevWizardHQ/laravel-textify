@@ -130,17 +130,17 @@ return [
             'base_uri' => env('DHOROLA_BASE_URI', 'https://api.dhorolasms.net'),
             'timeout' => env('DHOROLA_TIMEOUT', 30),
             'connect_timeout' => env('DHOROLA_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('DHOROLA_VERIFY_SSL', false),
+            'verify_ssl' => env('DHOROLA_VERIFY_SSL', true),
         ],
 
         'bulksmsbd' => [
             'driver' => 'bulksmsbd',
             'api_key' => env('BULKSMSBD_API_KEY'),
             'sender_id' => env('BULKSMSBD_SENDER_ID'),
-            'base_uri' => env('BULKSMSBD_BASE_URI', 'http://bulksmsbd.net'),
+            'base_uri' => env('BULKSMSBD_BASE_URI', 'https://bulksmsbd.net'),
             'timeout' => env('BULKSMSBD_TIMEOUT', 30),
             'connect_timeout' => env('BULKSMSBD_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('BULKSMSBD_VERIFY_SSL', false),
+            'verify_ssl' => env('BULKSMSBD_VERIFY_SSL', true),
         ],
 
         'mimsms' => [
@@ -153,7 +153,7 @@ return [
             'base_uri' => env('MIMSMS_BASE_URI', 'https://api.mimsms.com'),
             'timeout' => env('MIMSMS_TIMEOUT', 30),
             'connect_timeout' => env('MIMSMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('MIMSMS_VERIFY_SSL', false),
+            'verify_ssl' => env('MIMSMS_VERIFY_SSL', true),
         ],
 
         'esms' => [
@@ -163,7 +163,7 @@ return [
             'base_uri' => env('ESMS_BASE_URI', 'https://login.esms.com.bd'),
             'timeout' => env('ESMS_TIMEOUT', 30),
             'connect_timeout' => env('ESMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('ESMS_VERIFY_SSL', false),
+            'verify_ssl' => env('ESMS_VERIFY_SSL', true),
         ],
 
         'revesms' => [
@@ -184,10 +184,10 @@ return [
             'apikey' => env('SASBULKSMS_APIKEY'),
             'secretkey' => env('SASBULKSMS_SECRETKEY'),
             'sender_id' => env('SASBULKSMS_SENDER_ID', '0'),
-            'base_uri' => env('SASBULKSMS_BASE_URI', 'http://sms.sasbulksms.com:3040'),
+            'base_uri' => env('SASBULKSMS_BASE_URI', 'https://sms.sasbulksms.com:3050'),
             'timeout' => env('SASBULKSMS_TIMEOUT', 30),
             'connect_timeout' => env('SASBULKSMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('SASBULKSMS_VERIFY_SSL', false),
+            'verify_ssl' => env('SASBULKSMS_VERIFY_SSL', true),
         ],
 
         'alphasms' => [
@@ -197,7 +197,7 @@ return [
             'base_uri' => env('ALPHASMS_BASE_URI', 'https://api.sms.net.bd'),
             'timeout' => env('ALPHASMS_TIMEOUT', 30),
             'connect_timeout' => env('ALPHASMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('ALPHASMS_VERIFY_SSL', false),
+            'verify_ssl' => env('ALPHASMS_VERIFY_SSL', true),
         ],
 
         // Global SMS Providers
@@ -219,7 +219,7 @@ return [
             'client_ref' => env('NEXMO_CLIENT_REF'), // Optional: Custom reference for tracking
             'timeout' => env('NEXMO_TIMEOUT', 30),
             'connect_timeout' => env('NEXMO_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('NEXMO_VERIFY_SSL', false),
+            'verify_ssl' => env('NEXMO_VERIFY_SSL', true),
         ],
     ],
 

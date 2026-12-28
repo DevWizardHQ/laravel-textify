@@ -120,7 +120,7 @@ it('uses default values when no configuration provided', function () {
 
     expect($clientConfig)->toHaveKey('timeout', 30); // Default value
     expect($clientConfig)->toHaveKey('connect_timeout', 10); // Default value
-    expect($clientConfig)->toHaveKey('verify', false); // Default value
+    expect($clientConfig)->toHaveKey('verify', true); // Default value
 });
 
 function envOptions(object $client, array $replies = []): MockHandler

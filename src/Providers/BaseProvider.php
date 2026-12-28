@@ -101,7 +101,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         return [
             'timeout' => $this->timeoutSetting('timeout', 30),
             'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
-            'verify' => $this->verifySetting(false),
+            'verify' => $this->verifySetting(),
         ];
     }
 
@@ -112,15 +112,15 @@ abstract class BaseProvider implements TextifyProviderInterface
         return is_numeric($value) ? $value + 0 : $default;
     }
 
-    protected function verifySetting(bool $default): bool|string
+    protected function verifySetting(): bool|string
     {
         $value = $this->config['verify_ssl'] ?? null;
 
         if ($value === null || (is_string($value) && trim($value) === '')) {
-            return $default;
+            return true;
         }
 
-        return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? (is_string($value) ? $value : $default);
+        return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? (is_string($value) ? $value : true);
     }
 
     /**

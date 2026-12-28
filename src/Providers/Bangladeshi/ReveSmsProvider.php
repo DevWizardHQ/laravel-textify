@@ -24,7 +24,6 @@ class ReveSmsProvider extends BaseProvider
         return [
             ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'http://apismpp.revesms.com',
-            'verify' => $this->verifySetting(true),
         ];
     }
 
