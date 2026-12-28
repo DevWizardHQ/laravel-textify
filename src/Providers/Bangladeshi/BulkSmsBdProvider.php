@@ -147,7 +147,7 @@ class BulkSmsBdProvider extends BaseProvider
             preg_match('/^\D*(\d+)/', $responseText, $anyNumber);
             preg_match('/^(?:(?:error|code)[\s:]*)*(1\d{3})\b/i', $responseText, $leading);
 
-            $negative = preg_match('/\b(not(?! reply)|no(?!\W*\d)|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied)\b/i', $responseText) === 1;
+            $negative = preg_match('/\b(not(?! reply)|no(?!\W*\d)|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied|cannot|never|without|false|none)\b/i', $responseText) === 1;
             $claimsSent = preg_match('/(?<!not )(?<!no )(?<!not be )(?<!not been )\b(success(ful(ly)?)?|submitted|sent|accepted|queued|delivered)\b/i', $responseText) === 1;
             $errorCode = $claimsSent ? null : ($leading[1] ?? null);
 
@@ -167,7 +167,9 @@ class BulkSmsBdProvider extends BaseProvider
                 errorMessage: self::ERROR_MESSAGES[$errorCode ?? ''] ?? $responseText,
                 errorCode: $errorCode ?? 'UNKNOWN_ERROR',
                 rawResponse: $response,
-                failureReason: $negative || $responseText === $errorCode ? $this->rejectionReason($errorCode, $responseText)?->value : null
+                failureReason: $negative || $responseText === $errorCode || ($errorCode === '1005' && $this->saysStatusUnknown($responseText))
+                    ? $this->rejectionReason($errorCode, $responseText)?->value
+                    : null
             );
         }
 
@@ -206,6 +208,7 @@ class BulkSmsBdProvider extends BaseProvider
         $listed = $this->errorReasons()[$code] ?? null;
 
         return match (true) {
+            $code === '1005' && $this->saysStatusUnknown($text) => FailureReason::Unconfirmed,
             $listed === FailureReason::ServerError => $this->serverFailure(null, $text) ?? $listed,
             $listed !== null => $listed,
             $this->saysStatusUnknown($text) => null,

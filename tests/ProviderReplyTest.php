@@ -524,7 +524,21 @@ it('reads a BulkSMSBD text rejection only when the SMS certainly did not go out'
     'listed not submitted' => ['1002 sender id wrong, SMS not submitted', '1002', 'SENDER_REJECTED'],
     'unlisted timeout' => ['1040 error: request timed out', '1040', 'TIMEOUT'],
     'unlisted unknown status' => ['1040 error: status unknown', '1040', null],
+    'cannot' => ['Cannot be submitted successfully', 'UNKNOWN_ERROR', null],
+    'never' => ['SMS was never successfully sent', 'UNKNOWN_ERROR', null],
+    'without' => ['Without success', 'UNKNOWN_ERROR', null],
+    'success false' => ['success false', 'UNKNOWN_ERROR', null],
+    'success none' => ['Success: none', 'UNKNOWN_ERROR', null],
+    'server error with unknown status' => ['1005 error: status unknown', '1005', 'UNCONFIRMED'],
+    'unknown status only' => ['1005 status unknown', '1005', 'UNCONFIRMED'],
 ]);
+
+it('reads BulkSMSBD code 1005 with an unknown status as unconfirmed', function () {
+    $body = json_encode(['response_code' => 1005, 'error_message' => 'Status unknown']);
+    $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->getFailureReason())->toBe('UNCONFIRMED');
+});
 
 it('reads an unlisted BulkSMSBD JSON code by its text', function (string $text, ?string $reason) {
     $body = json_encode(['response_code' => 1040, 'error_message' => $text]);
