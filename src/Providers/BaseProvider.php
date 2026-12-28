@@ -13,11 +13,8 @@ use DevWizard\Textify\Events\TextifySending;
 use DevWizard\Textify\Events\TextifySent;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Factories\ActivityTrackerFactory;
+use DevWizard\Textify\Routing\FailureReason;
 use GuzzleHttp\Client;
-use GuzzleHttp\Exception\BadResponseException;
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Exception\ServerException;
-use GuzzleHttp\Exception\TransferException;
 use Illuminate\Support\Facades\Log;
 
 /**
@@ -127,6 +124,8 @@ abstract class BaseProvider implements TextifyProviderInterface
      */
     public function send(TextifyMessage $message): TextifyResponse
     {
+        $response = null;
+
         try {
             // Validate phone number
             if (! $this->validatePhoneNumber($message->to)) {
@@ -188,6 +187,8 @@ abstract class BaseProvider implements TextifyProviderInterface
 
                 event(new TextifySent($formattedMessage, $response, $this->getName()));
             } else {
+                $response = $this->withResolvedReason($response);
+
                 $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName());
 
                 if (config('textify.logging.log_failed', true)) {
@@ -204,9 +205,20 @@ abstract class BaseProvider implements TextifyProviderInterface
 
             return $response;
         } catch (\Throwable $e) {
+            if ($response?->isSuccessful()) {
+                Log::error('Textify failed after the provider accepted the SMS', [
+                    'provider' => $this->getName(),
+                    'provider_message_id' => $response->getMessageId(),
+                    'error' => $e->getMessage(),
+                ]);
+
+                return $response;
+            }
+
             $response = TextifyResponse::failed(
                 errorMessage: $e->getMessage(),
-                errorCode: $this->classifySendException($e)
+                errorCode: $this->classifySendException($e),
+                failureReason: $this->failureReasonFor($e)->value
             );
 
             // Track failed activity
@@ -231,47 +243,44 @@ abstract class BaseProvider implements TextifyProviderInterface
      */
     protected function classifySendException(\Throwable $exception): string
     {
-        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
-            if ($current instanceof ServerException) {
-                return $current->getResponse()->getStatusCode() === 504
-                    ? TextifyResponse::ERROR_TIMEOUT
-                    : TextifyResponse::ERROR_SERVER_ERROR;
-            }
+        return $this->failureReasonFor($exception)->errorCode();
+    }
 
-            if ($current instanceof BadResponseException) {
-                return TextifyResponse::ERROR_PROVIDER_ERROR;
-            }
-
-            if ($current instanceof ConnectException) {
-                return $this->isTransferTimeout($current->getMessage())
-                    ? TextifyResponse::ERROR_TIMEOUT
-                    : TextifyResponse::ERROR_CONNECTION_FAILED;
-            }
-
-            if ($current instanceof TransferException) {
-                return TextifyResponse::ERROR_TIMEOUT;
-            }
-        }
-
-        return TextifyResponse::ERROR_PROVIDER_ERROR;
+    protected function failureReasonFor(\Throwable $exception): FailureReason
+    {
+        return FailureReason::fromThrowable($exception);
     }
 
     /**
-     * Guzzle 7 reports every cURL timeout (errno 28) as ConnectException; only connect-phase ones are safe.
+     * @return array<int|string, FailureReason> native code => reason
      */
-    private function isTransferTimeout(string $message): bool
+    protected function errorReasons(): array
     {
-        if (! str_contains($message, 'cURL error 28')) {
-            return false;
+        return [];
+    }
+
+    protected function decodeReply(string $body): array
+    {
+        $decoded = json_decode($body, true);
+
+        if (! is_array($decoded)) {
+            throw new \UnexpectedValueException('Provider reply is not a JSON array or object');
         }
 
-        foreach (['Failed to connect', 'Connection timed out', 'Connection timeout', 'Connection time-out', 'Resolving timed out', 'name lookup timed out', 'Proxy CONNECT aborted due to timeout'] as $connectPhase) {
-            if (stripos($message, $connectPhase) !== false) {
-                return false;
-            }
-        }
+        return $decoded;
+    }
 
-        return true;
+    private function withResolvedReason(TextifyResponse $response): TextifyResponse
+    {
+        $code = $response->getErrorCode() ?? '';
+
+        $override = $this->config['error_codes'][$code] ?? null;
+
+        $reason = (is_string($override) ? FailureReason::tryFrom($override)?->value : null)
+            ?? $response->getFailureReason()
+            ?? ($this->errorReasons()[$code]->value ?? null);
+
+        return $response->withFailureReason($reason);
     }
 
     /**
