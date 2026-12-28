@@ -229,6 +229,28 @@ it('classifies a stated eSMS rejection', function (string $message, string $reas
     'other' => ['Sender ID is not authorised for this account', 'PROVIDER_ERROR'],
 ]);
 
+it('reads MiMSMS rejection text without guessing', function (string $code, string $result, ?string $reason) {
+    $body = json_encode(['statusCode' => $code, 'status' => 'Failed', 'responseResult' => $result]);
+    $response = bdProvider(MimSmsProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->isFailed())->toBeTrue()->and($response->getFailureReason())->toBe($reason);
+})->with([
+    'unauthorized sender' => ['206', 'Unauthorized sender ID', 'SENDER_REJECTED'],
+    'sender before mobile' => ['206', 'Invalid sender for this mobile operator', 'SENDER_REJECTED'],
+    'too many units' => ['206', 'Message exceeds 5 SMS units', 'PROVIDER_ERROR'],
+    'blocked word' => ['206', 'blocked word: credit', 'PROVIDER_ERROR'],
+    'not charged' => ['206', 'Invalid recipient, your balance was not charged', 'PROVIDER_ERROR'],
+    'url whitelist' => ['206', 'URL in message is not whitelisted', 'PROVIDER_ERROR'],
+    'number whitelist' => ['206', 'Mobile number is not whitelisted', 'PROVIDER_ERROR'],
+    'domain whitelist' => ['206', 'Domain is not whitelisted', 'AUTHENTICATION_FAILED'],
+    'low balance' => ['206', 'Low balance', 'INSUFFICIENT_BALANCE'],
+    'timeout text' => ['206', 'Request timeout', 'TIMEOUT'],
+    'code 408' => ['408', 'x', 'TIMEOUT'],
+    'code 504' => ['504', 'x', 'TIMEOUT'],
+    'code 500' => ['500', 'x', 'SERVER_ERROR'],
+    'unknown status' => ['206', 'Delivery status unknown', null],
+]);
+
 it('reads eSMS rejection text without guessing', function (array $reply, ?string $reason) {
     $body = json_encode(['status' => 'error', ...$reply]);
     $response = bdProvider(EsmsProvider::class, [], new Response(200, [], $body))->send(new TextifyMessage('01712345678', 'Hi'));

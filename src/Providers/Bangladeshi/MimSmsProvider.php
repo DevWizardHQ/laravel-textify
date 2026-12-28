@@ -11,6 +11,8 @@ use DevWizard\Textify\Routing\FailureReason;
 
 class MimSmsProvider extends BaseProvider
 {
+    use ReadsRejectionText;
+
     protected string $name = 'mimsms';
 
     protected array $supportedCountries = ['BD'];
@@ -101,12 +103,17 @@ class MimSmsProvider extends BaseProvider
 
         $text = $this->replyString($response['responseResult'] ?? null) ?? '';
 
+        $server = $this->serverFailure($code, $text);
+
         return match (true) {
+            $this->saysStatusUnknown($text) => null,
+            $server !== null => $server,
             $code === '401' => FailureReason::AuthenticationFailed,
-            preg_match('/\b(balance|credit)\b/i', $text) === 1 => FailureReason::InsufficientBalance,
-            preg_match('/invalid\b.*\bmobile|mobile\b.*\binvalid/i', $text) === 1 => FailureReason::InvalidPhoneNumber,
+            $this->saysBalanceShortage($text) => FailureReason::InsufficientBalance,
             preg_match('/\bsender/i', $text) === 1 => FailureReason::SenderRejected,
-            preg_match('/\bip\b|white-?list/i', $text) === 1 => FailureReason::AuthenticationFailed,
+            preg_match('/invalid\b.*\bmobile|mobile\b.*\binvalid/i', $text) === 1 => FailureReason::InvalidPhoneNumber,
+            preg_match('/\bip\b/i', $text) === 1,
+            preg_match('/white-?list/i', $text) === 1 && preg_match('/\b(domain|server)\b/i', $text) === 1 => FailureReason::AuthenticationFailed,
             default => FailureReason::ProviderError,
         };
     }
