@@ -1310,8 +1310,9 @@ It works when more than one provider can be used, and its state is shared throug
 
 ### Two accounts on one driver
 
-You can configure the same driver twice under two names. Events, logs and activity rows show the driver's name.
-`$response->getProvider()` gives the config key.
+You can configure the same driver twice under two names. `TextifySending`, `TextifySent`,
+`TextifyFailed`, the per-message logs and activity rows show the driver's name. `$response->getProvider()` and the
+routing logs give the config key.
 
 ### Check your setup
 

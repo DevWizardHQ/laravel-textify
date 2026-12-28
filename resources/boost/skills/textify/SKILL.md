@@ -88,12 +88,13 @@ Activate this skill when:
 
 6. **Configure the backup in `.env`, not in code.** `send()`, `queue()` and notifications use it on their own:
    ```env
-   TEXTIFY_PROVIDER=mimsms
-   TEXTIFY_FALLBACK_PROVIDER=bulksmsbd
+   TEXTIFY_PROVIDER=bulksmsbd
+   TEXTIFY_FALLBACK_PROVIDER=mimsms
    ```
    - Several names share the load: `TEXTIFY_PROVIDER=mimsms,revesms` (`TEXTIFY_STRATEGY=round_robin|weighted|failover`).
    - `via('x')` tries `x` first and may move on. To use only `x`: `Textify::via('x')->fallback([])`.
    - Never write your own retry loop, and never resend from a `TextifyFailed` listener (it can send the SMS twice).
+   - MimSMS, Alpha SMS and eSMS rejection codes stop routing until you add them to `error_codes`.
    - After a timeout the package does not try another provider, because the SMS may be out. Do not resend it yourself.
    - Run `php artisan textify:routing` to check the setup.
 
@@ -262,8 +263,8 @@ Activate this skill when:
     TEXTIFY_PROVIDER=array
 
     # .env (production)
-    TEXTIFY_PROVIDER=mimsms
-    TEXTIFY_FALLBACK_PROVIDER=bulksmsbd
+    TEXTIFY_PROVIDER=bulksmsbd
+    TEXTIFY_FALLBACK_PROVIDER=mimsms
     ```
 
 16. **ALWAYS use the `array` driver in tests**, then assert against stored messages:
