@@ -1,0 +1,174 @@
+# Upgrading from v1 to v2
+
+## Checklist
+
+1. `composer require devwizardhq/laravel-textify:^2.0`
+2. If you published `config/textify.php`, compare it with the package file.
+3. In that file and in `.env`, check every `VERIFY_SSL` value and base URL.
+4. Restart your queue workers.
+5. Run `php artisan textify:routing` and fix what it reports.
+6. Send one real test SMS from each provider you use: `php artisan textify:test`.
+
+The changes below are ordered by how likely they are to affect your app.
+
+## 1. A published config keeps its old values
+
+**Who:** you published `config/textify.php` in v1.
+**What:** your `providers` and `logging` sections are used as they are. New top-level settings (`routing`, `senders`,
+`missing_sender`, `fallback_on_server_error`) come from the package.
+**Do:**
+
+-   Remove `verify_ssl => env(..., false)` defaults (use `true`).
+-   Change `http://bulksmsbd.net` to `https://bulksmsbd.net`, and `http://sms.sasbulksms.com:3040` to
+    `https://sms.sasbulksms.com:3050`.
+-   Change `'log_channel' => env('TEXTIFY_LOG_CHANNEL', 'stack')` to `env('TEXTIFY_LOG_CHANNEL')`, or logs go to `stack`.
+-   Add `timeout` and `connect_timeout` to the `twilio` entry, or `TWILIO_TIMEOUT` and `TWILIO_CONNECT_TIMEOUT` do nothing.
+-   Copy the new `routing`, `senders` and `missing_sender` sections if you want to edit them.
+
+## 2. `send()` and notifications now use the fallback
+
+**What:** in v1 only `sendWithFallback()` and part of the queue used `TEXTIFY_FALLBACK_PROVIDER`. Now every SMS does.
+`sendWithFallback()` is the same as `send()`.
+**Who:** you set a fallback provider.
+**Do:** check that the fallback provider may send all your SMS. Use `->fallback([])` for a message that must not move.
+Remove your own retry loops, and do not resend from a `TextifyFailed` listener.
+
+## 3. More failures move to the next provider, some no longer do
+
+**Who:** you have more than one provider.
+**What:**
+
+-   HTTP 5xx (not 504) moves to the next provider. A gateway can rarely accept an SMS and still answer 5xx. Set
+    `TEXTIFY_FALLBACK_ON_SERVER_ERROR=false` to stop this.
+-   Known gateway rejections (no balance, bad key, blocked IP, rejected sender) now move on, also for queued SMS.
+-   A timeout or an unreadable reply does not move on, because the SMS may be out.
+-   A custom provider that throws an unrecognised exception no longer triggers the fallback.
+-   A gateway code the package does not know stops the chain.
+-   Several default providers share the traffic. A circuit breaker pauses a failing provider.
+
+**Do:** list your custom or unmapped codes in the provider's `error_codes`. See the README, "Provider Routing".
+
+A reserve whose SDK is missing (Twilio, Vonage) is still tried. Its install hint becomes the final error message. The
+main gateway's failure is in `$response->getAttempts()`. `php artisan textify:routing` reports the missing SDK.
+
+## 4. `via()` may move on to another provider
+
+**Who:** you use `via()` or `driver()`, also in notifications.
+**What:** `via('revesms')` tries REVE first, then your other default providers, then the fallback.
+**Do:** for one provider only, use `->via('revesms')->fallback([])`, or set `TEXTIFY_STRICT_VIA=true` (an explicit
+`fallback()` still applies). `via()` with only unknown names now throws at once.
+
+## 5. TLS certificates are verified by default
+
+**Who:** you did not publish the config, or removed the `verify_ssl` defaults.
+**What:** a gateway with a bad certificate fails with `CONNECTION_FAILED`.
+**Do:** fix the certificate or the server's CA bundle. `*_VERIFY_SSL=false` turns the check off and is not safe.
+Vonage always verifies.
+
+## 6. `https` is the default for BulkSMSBD and SAS
+
+**Who:** you use these providers without your own base URL. SAS uses port 3050.
+**Do:** check that your server can reach that port. An `http` value in `.env` or in a published config stays `http`.
+REVE's default address is still plain `http`.
+
+## 7. `fallback()` returns a copy
+
+**Who:** you call `fallback()` and then send from the old object.
+**What:** `fallback()` no longer changes the shared instance.
+**Do:** chain it: `Textify::fallback('dhorola')->send(...)`.
+
+## 8. `TextifyFailed` fires once per provider tried
+
+**Who:** you listen to it.
+**Do:** never resend from it. For the final result use the response or `TextifyJobFailed`. Do not log the exception's
+message: on Guzzle 7 it can hold your API key.
+
+## 9. Twilio and Vonage report `sent`, not `delivered`
+
+**Who:** you read `getStatus()` or the activity `status`.
+**What:** an accepted SMS is `sent`. A Twilio `failed` or `undelivered` reply is a failure.
+**Do:** change checks for `delivered`.
+
+## 10. `getBalance()` throws when it cannot read the balance
+
+**Who:** you check balances.
+**What:** it returned `0.0` or a wrong number before. eSMS now always throws.
+**Do:** catch `TextifyException`.
+
+## 11. Notification routing
+
+-   When your model has `routeNotificationForTextify()` or `getTextifyPhoneNumber()`, a `null` or empty result means no
+    SMS. The other method and the phone attributes are not tried. `send()` returns `null`.
+-   `Notification::route('textify', ...)` now works. A `null` or empty number sends no SMS.
+-   Metadata from the notification is now passed on. A protected `getMetadata()` on your data object is ignored.
+-   The message `"0"` is now sent.
+-   A failed SMS still does not throw. Check `NotificationSent`'s response or listen to `TextifyFailed`.
+
+## 12. Queued SMS
+
+-   Jobs queued by v2 with several providers cannot run on a v1 worker. **Restart all workers when you deploy.**
+-   Jobs queued by v1 still run.
+-   Without `via()`, the worker chooses the provider when the job runs.
+-   An SMS that may be out (timeout, unreadable reply) is retried only with `TEXTIFY_QUEUE_RETRY_TIMEOUTS=true`, even if
+    `TEXTIFY_QUEUE_RETRY_PROVIDER_ERRORS=true`.
+-   A job is also retried when an earlier provider could be retried and the last one rejected it.
+-   A manager you build yourself with `new TextifyManager([...])` queues its own provider names. Other runtime overrides
+    of its config do not follow the job.
+
+## 13. Bulk sends and sender names
+
+-   Every item is checked before anything is sent. A bad item throws `TextifyException`. Numbers given as integers are
+    cast to strings. A single `['to' => ..., 'message' => ...]` without an outer list throws.
+-   `from()` now applies to bulk arrays with `to`/`message`, where v1 ignored it.
+-   A blank `from()` means the provider's default.
+-   If `from()` text matches a key in `senders`, it is replaced per provider.
+-   If a bulk send throws part-way, do not send the whole list again.
+
+## 14. Logging and events settings now work
+
+-   `TEXTIFY_LOGGING_ENABLED=false` and `TEXTIFY_EVENTS_ENABLED=false` are now honoured.
+-   Package logs follow `TEXTIFY_LOG_CHANNEL`. It also sets the `log` provider's channel. The default is now your app's
+    default channel.
+-   Tracker and logger database errors log the SQLSTATE, not the SQL with the message text.
+
+## 15. `textify:test` exits with 1 when the SMS fails
+
+It also uses only the provider you name with `--driver`, without fallback.
+
+## 16. Activity tracking
+
+-   If your app has both `*_create_textify_table.php` and `*_create_textify_activities_table.php` in
+    `database/migrations`, delete the duplicate file. **Do not roll it back:** rolling back the second one drops the table
+    and its history.
+-   `updateStatus()` now works on SQLite and PostgreSQL. Model events fire when it saves.
+-   Rows may have `metadata.provider_message_id`.
+-   One failed request leaves one row.
+-   `getStats()['failed']` no longer counts `sending` rows.
+-   `textify:prune` refuses a boolean `retention_days`.
+
+## 17. Other behaviour changes
+
+-   BulkSMSBD replies with `response_code` 202 are now successful. A plain text reply is judged by its first number.
+-   An error thrown by a listener after a successful send no longer turns it into a failure.
+-   Runtime changes to `textify.default`, `fallback`, `routing` and `senders` now take effect. Provider settings are still
+    read once per process.
+-   `getBalance()`, `getDriver()` and `getProvider()` use the first default provider when several are set.
+-   Timeouts and `verify_ssl` given as `.env` strings work. All HTTP providers honour `connect_timeout`.
+-   Twilio and Vonage accept spaces, dashes, dots and brackets in numbers. Bangla goes to Vonage as unicode. The Vonage
+    cost is the sum of all parts.
+-   Alpha, MimSMS, eSMS and REVE accept 10 digit numbers starting with 1. A blank REVE or MimSMS sender uses the default.
+-   Message length counts characters, not bytes.
+-   Without its SDK, Twilio or Vonage returns a failed `PROVIDER_UNAVAILABLE` response for any number.
+-   REVE and SAS delivery codes `101`, `108`, `109` and `-42` give `unknown`.
+-   A `class` set on a built-in driver is now used. It must implement `TextifyProviderInterface`.
+-   Queued listeners of failure events now run. They get a `TextifyException` copy of the exception.
+
+## 18. If you extend or implement package classes
+
+-   `TextifyManagerInterface`: `send`, `from`, `via`, `driver` and `fallback` accept `string|array`, and
+    `sendWithFallback()` is new. Update your implementation or your `TextifyManager` subclass.
+-   `TextifyManager`: the properties `$defaultProvider` and `$fallbackProvider` are removed. Protected methods such as
+    `processSend`, `sendStructuredArray`, `sendToMultiple` and `dispatchQueuedMessage` changed.
+-   `Notifications\TextifyMessage`: a subclass that overrides `from()`, `driver()` or `create()`, or declares `$from` or
+    `$driver` as `?string`, fails when the class loads.
+-   `BaseProvider::setConfig()` rebuilds the HTTP client. A client your provider made itself is replaced.
