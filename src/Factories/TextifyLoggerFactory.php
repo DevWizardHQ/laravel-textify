@@ -8,6 +8,7 @@ use DevWizard\Textify\Contracts\TextifyLoggerInterface;
 use DevWizard\Textify\Loggers\DatabaseLogger;
 use DevWizard\Textify\Loggers\FileLogger;
 use DevWizard\Textify\Loggers\NullLogger;
+use DevWizard\Textify\Support\Flag;
 use InvalidArgumentException;
 
 class TextifyLoggerFactory
@@ -26,7 +27,7 @@ class TextifyLoggerFactory
     {
         $config = config('textify.logging', []);
 
-        if (! ($config['enabled'] ?? true)) {
+        if (! Flag::cast($config['enabled'] ?? true, true)) {
             return new NullLogger;
         }
 

@@ -87,7 +87,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         $enabled = config('textify.activity_tracking.enabled', true);
         $driver = config('textify.activity_tracking.driver', 'database');
 
-        if (! $enabled) {
+        if (! Flag::cast($enabled, true)) {
             $driver = 'null';
         }
 
@@ -198,7 +198,7 @@ abstract class BaseProvider implements TextifyProviderInterface
             if ($response->isSuccessful()) {
                 $this->activityTracker->trackSent($formattedMessage, $response, $this->getName());
 
-                if (Flag::on('textify.logging.enabled') && config('textify.logging.log_successful', true)) {
+                if (Flag::on('textify.logging.enabled') && Flag::cast(config('textify.logging.log_successful', true), true)) {
                     SafeLog::write('info', 'Textify sent successfully', [
                         'provider' => $this->getName(),
                         'message_id' => $formattedMessage->getId(),
@@ -216,7 +216,7 @@ abstract class BaseProvider implements TextifyProviderInterface
 
                 $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName());
 
-                if (Flag::on('textify.logging.enabled') && config('textify.logging.log_failed', true)) {
+                if (Flag::on('textify.logging.enabled') && Flag::cast(config('textify.logging.log_failed', true), true)) {
                     SafeLog::write('error', 'Textify sending failed', [
                         'provider' => $this->getName(),
                         'message_id' => $formattedMessage->getId(),
@@ -439,7 +439,7 @@ abstract class BaseProvider implements TextifyProviderInterface
     protected function validateMessageContent(string $message): array
     {
         // Use Laravel-style validation config structure
-        $required = config('textify.validation.message.required', true);
+        $required = Flag::cast(config('textify.validation.message.required', true), true);
         $minLength = (int) config('textify.validation.message.min', 1);
         $maxLength = config('textify.validation.message.max', null);
 

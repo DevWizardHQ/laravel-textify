@@ -137,11 +137,11 @@ class SendTextifyJob implements ShouldQueue
         $retry = config('textify.queue.retry', []);
 
         return match ($errorCode) {
-            TextifyResponse::ERROR_CONNECTION_FAILED => (bool) ($retry['connection_errors'] ?? true),
-            TextifyResponse::ERROR_SERVER_ERROR => (bool) ($retry['server_errors'] ?? true),
-            TextifyResponse::ERROR_TIMEOUT => (bool) ($retry['timeouts'] ?? false),
+            TextifyResponse::ERROR_CONNECTION_FAILED => Flag::cast($retry['connection_errors'] ?? true, true),
+            TextifyResponse::ERROR_SERVER_ERROR => Flag::cast($retry['server_errors'] ?? true, true),
+            TextifyResponse::ERROR_TIMEOUT => Flag::cast($retry['timeouts'] ?? false, false),
             TextifyResponse::ERROR_INVALID_PHONE_NUMBER, TextifyResponse::ERROR_INVALID_MESSAGE_CONTENT => false,
-            default => (bool) ($retry['provider_errors'] ?? false),
+            default => Flag::cast($retry['provider_errors'] ?? false, false),
         };
     }
 
