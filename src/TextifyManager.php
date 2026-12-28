@@ -256,6 +256,31 @@ class TextifyManager implements TextifyManagerInterface
         return $router->send($to, $message, $from, $this->viaProviders, $this->fallbackProviders, $metadata);
     }
 
+    private function sendInBulk(bool $started, ProviderRouter $router, string $to, string $message, string|array|null $from, array $metadata = []): TextifyResponse
+    {
+        try {
+            return $this->sendOne($router, $to, $message, $from, $metadata);
+        } catch (\Throwable $exception) {
+            if (! $started) {
+                throw $exception;
+            }
+
+            $reason = FailureReason::fromThrowable($exception);
+            SafeLog::write('error', 'Textify could not send one message of a bulk send', [
+                'exception' => $exception::class,
+                'failure_reason' => $reason->value,
+            ]);
+            $response = TextifyResponse::failed(
+                errorMessage: SafeLog::redact($exception->getMessage(), $message),
+                errorCode: $reason->errorCode(),
+                failureReason: $reason->value
+            );
+            $routed = ProviderRouter::failureFor($exception);
+
+            return $routed === null ? $response : $response->withRouting($routed->getProvider(), $routed->getAttempts());
+        }
+    }
+
     /**
      * Check if array contains structured messages with 'to' and 'message' keys
      */
@@ -321,7 +346,8 @@ class TextifyManager implements TextifyManagerInterface
     {
         $responses = [];
         foreach ($messages as $messageData) {
-            $responses[] = $this->sendOne(
+            $responses[] = $this->sendInBulk(
+                $responses !== [],
                 $router,
                 $messageData['to'],
                 $messageData['message'],
@@ -340,7 +366,7 @@ class TextifyManager implements TextifyManagerInterface
     {
         $responses = [];
         foreach ($phoneNumbers as $phoneNumber) {
-            $responses[] = $this->sendOne($router, $phoneNumber, $message, $from);
+            $responses[] = $this->sendInBulk($responses !== [], $router, $phoneNumber, $message, $from);
         }
 
         return $responses;
