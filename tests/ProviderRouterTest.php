@@ -390,7 +390,7 @@ it('throws the last creation error when no provider can be created', function ()
 });
 
 it('throws when no provider is configured', function () {
-    expect(fn () => router([])->send('01700000000', 'hi', null))->toThrow(TextifyException::class);
+    expect(fn () => router([])->send('01700000000', 'hi', null))->toThrow(TextifyException::class, 'No default provider configured');
 });
 
 it('logs config problems when sending', function () {
@@ -442,8 +442,18 @@ it('keeps a response subclass from breaking a send', function (bool $success) {
         ->and($reply->withFailureReason('TIMEOUT')->getFailureReason())->toBe('TIMEOUT');
 })->with([true, false]);
 
-it('keeps a local reserve local when no active provider is known', function () {
-    expect(routerOrder(router(['default' => 'typo', 'fallback' => 'log'])))->toBe('log');
+it('never reports success through log for a mistyped provider', function () {
+    $providers = routerFakes();
+    $router = router(['default' => 'typo', 'fallback' => 'log'], $providers);
+
+    expect(fn () => $router->send('01700000000', 'hi', null))
+        ->toThrow(TextifyException::class, "No usable SMS provider. default names the unknown provider 'typo'")
+        ->and(fn () => $router->send('01700000000', 'hi', null))->toThrow(TextifyException::class, 'log and array providers in the reserve are not used')
+        ->and($providers['log']->sent)->toBeEmpty();
+});
+
+it('uses a local provider named in via', function () {
+    expect(routerOrder(router(['default' => 'a']), ['log']))->toBe('log');
 });
 
 it('warns about a missing sender name once per provider it sends to', function () {

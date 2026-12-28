@@ -51,10 +51,8 @@ final class ProviderRouter
 
         $local = array_values(array_filter(array_unique([...$lead, ...$others, ...$reserve]), $this->config->isLocal(...)));
 
-        $primary = $lead ?: $reserve;
-
-        if ($primary !== [] && array_diff($primary, $local) === []) {
-            return $primary;
+        if ($lead !== [] && array_diff($lead, $local) === []) {
+            return $lead;
         }
 
         if ($local !== []) {
@@ -80,7 +78,7 @@ final class ProviderRouter
             SafeLog::write('warning', "Textify config: {$problem}");
         }
 
-        $queue = $this->candidates($via, $fallbacks) ?: throw TextifyException::providerNotFound('No default provider configured');
+        $queue = $this->candidates($via, $fallbacks) ?: throw $this->emptyPool($fallbacks);
         $pooled = count($queue) > 1;
         $started = now();
         $attempts = $deferred = [];
@@ -192,6 +190,21 @@ final class ProviderRouter
             : TextifyResponse::failed('Invalid phone number format', TextifyResponse::ERROR_INVALID_PHONE_NUMBER);
 
         return $failed->withRouting(null, $attempts);
+    }
+
+    private function emptyPool(?array $fallbacks): TextifyException
+    {
+        if ($this->config->active === [] && $this->config->reserve === [] && RoutingConfig::names($fallbacks) === []) {
+            return TextifyException::providerNotFound('No default provider configured');
+        }
+
+        $reasons = $this->config->problems;
+
+        if (array_filter(RoutingConfig::names($fallbacks ?? $this->config->reserve), $this->config->isLocal(...)) !== []) {
+            $reasons[] = 'log and array providers in the reserve are not used.';
+        }
+
+        return new TextifyException(implode(' ', ['No usable SMS provider.', ...$reasons]));
     }
 
     /**
