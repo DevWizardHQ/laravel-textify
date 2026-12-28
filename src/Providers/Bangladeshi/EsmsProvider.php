@@ -18,9 +18,8 @@ class EsmsProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'https://login.esms.com.bd',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
         ];
     }
 
@@ -51,7 +50,7 @@ class EsmsProvider extends BaseProvider
             ],
         ]);
 
-        return json_decode($response->getBody()->getContents(), true);
+        return $this->decodeReply($response->getBody()->getContents());
     }
 
     protected function parseResponse(array $response): TextifyResponse
@@ -69,7 +68,7 @@ class EsmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: $response['error_code'] ?? 'unknown',
+            errorCode: (string) ($response['error_code'] ?? 'unknown'),
             errorMessage: $response['message'] ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,

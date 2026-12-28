@@ -18,9 +18,8 @@ class MimSmsProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'https://api.mimsms.com',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
         ];
     }
 
@@ -59,13 +58,13 @@ class MimSmsProvider extends BaseProvider
             ],
         ]);
 
-        return json_decode($response->getBody()->getContents(), true);
+        return $this->decodeReply($response->getBody()->getContents());
     }
 
     protected function parseResponse(array $response): TextifyResponse
     {
         if (
-            isset($response['statusCode']) && $response['statusCode'] === '200' &&
+            isset($response['statusCode']) && (string) $response['statusCode'] === '200' &&
             isset($response['status']) && $response['status'] === 'Success'
         ) {
             return TextifyResponse::success(
@@ -80,7 +79,7 @@ class MimSmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: $response['statusCode'] ?? 'unknown',
+            errorCode: (string) ($response['statusCode'] ?? 'unknown'),
             errorMessage: $response['responseResult'] ?? $response['status'] ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,

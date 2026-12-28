@@ -7,6 +7,7 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 
 class BulkSmsBdProvider extends BaseProvider
 {
@@ -26,9 +27,8 @@ class BulkSmsBdProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'http://bulksmsbd.net',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
         ];
     }
 
@@ -46,6 +46,17 @@ class BulkSmsBdProvider extends BaseProvider
     protected function getRequiredConfigKeys(): array
     {
         return ['api_key', 'sender_id'];
+    }
+
+    protected function errorReasons(): array
+    {
+        return [
+            '1002' => FailureReason::SenderRejected,
+            '1005' => FailureReason::ServerError,
+            '1006' => FailureReason::InsufficientBalance,
+            '1007' => FailureReason::InsufficientBalance,
+            '1011' => FailureReason::AuthenticationFailed,
+        ];
     }
 
     /**
@@ -72,14 +83,17 @@ class BulkSmsBdProvider extends BaseProvider
 
             $responseBody = $response->getBody()->getContents();
 
-            // Try to decode as JSON first, fallback to plain text
             $decodedResponse = json_decode($responseBody, true);
-            if (json_last_error() === JSON_ERROR_NONE) {
+            if (is_array($decodedResponse)) {
                 return $decodedResponse;
             }
 
-            // If not JSON, treat as plain text response
-            return ['response' => trim($responseBody)];
+            $text = trim($responseBody);
+            if ($text === '' || str_starts_with($text, '<')) {
+                throw new \UnexpectedValueException('Provider reply is not readable');
+            }
+
+            return ['response' => $text];
         } catch (\Exception $e) {
             throw new \Exception('BulkSMSBD API request failed: '.$e->getMessage(), 0, $e);
         }
@@ -131,7 +145,7 @@ class BulkSmsBdProvider extends BaseProvider
         }
 
         // Fallback for JSON response format
-        if (isset($response['status_code']) && $response['status_code'] == 202) {
+        if (isset($response['status_code']) && (string) $response['status_code'] === '202') {
             return TextifyResponse::success(
                 messageId: $response['message_id'] ?? uniqid('bulksmsbd_'),
                 status: 'sent',

@@ -7,6 +7,7 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 
@@ -37,6 +38,19 @@ class ReveSmsProvider extends BaseProvider
         $this->ensureConfigKeys();
     }
 
+    protected function errorReasons(): array
+    {
+        return [
+            '108' => FailureReason::AuthenticationFailed,
+            '109' => FailureReason::AuthenticationFailed,
+            '-42' => FailureReason::AuthenticationFailed,
+            '-1' => FailureReason::AuthenticationFailed,
+            '-59' => FailureReason::AuthenticationFailed,
+            '101' => FailureReason::ServerError,
+            '114' => FailureReason::InvalidMessageContent,
+        ];
+    }
+
     protected function sendRequest(TextifyMessage $message): array
     {
         $params = [
@@ -51,13 +65,13 @@ class ReveSmsProvider extends BaseProvider
             'form_params' => $params,
         ]);
 
-        return json_decode($response->getBody()->getContents(), true);
+        return $this->decodeReply($response->getBody()->getContents());
     }
 
     protected function parseResponse(array $response): TextifyResponse
     {
         // REVE SMS returns Status "0" for success
-        if (isset($response['Status']) && $response['Status'] === '0') {
+        if (isset($response['Status']) && (string) $response['Status'] === '0') {
             return TextifyResponse::success(
                 messageId: $response['Message_ID'] ?? uniqid($this->name.'_'),
                 status: 'sent',
@@ -81,7 +95,7 @@ class ReveSmsProvider extends BaseProvider
             '-59' => 'IP not allowed (ask the provider to whitelist your server IP)',
         ];
 
-        $errorCode = $response['Status'] ?? 'unknown';
+        $errorCode = (string) ($response['Status'] ?? 'unknown');
         $errorMessage = $errorMessages[$errorCode] ?? $response['StatusDescription'] ?? $response['Text'] ?? 'Unknown error occurred';
 
         return TextifyResponse::failed(
