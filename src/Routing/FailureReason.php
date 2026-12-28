@@ -101,6 +101,10 @@ enum FailureReason: string
      */
     private static function isTransferTimeout(string $message): bool
     {
+        if (preg_match('/cURL error 52\b/', $message) === 1) {
+            return true;
+        }
+
         if (! str_contains($message, 'cURL error 28')) {
             return false;
         }

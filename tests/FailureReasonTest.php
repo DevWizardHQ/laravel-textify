@@ -2,6 +2,7 @@
 
 declare(strict_types=1);
 
+use DevWizard\Textify\Contracts\ActivityTrackerInterface;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Events\TextifyFailed;
@@ -78,6 +79,8 @@ it('reads the reason from a throwable', function (Closure $exception, FailureRea
     '400' => [fn () => failureHttpException(ClientException::class, 400), FailureReason::ProviderError],
     'connect error' => [fn () => new ConnectException('cURL error 7: Failed to connect', new Request('POST', 'http://sms.test')), FailureReason::ConnectionFailed],
     'empty reply' => [fn () => new RequestException('cURL error 52: Empty reply from server', new Request('POST', 'http://sms.test')), FailureReason::Timeout],
+    'empty reply on Guzzle 7' => [fn () => new ConnectException('cURL error 52: Empty reply from server', new Request('POST', 'http://sms.test')), FailureReason::Timeout],
+    'error 520 is not error 52' => [fn () => new ConnectException('cURL error 520: unknown', new Request('POST', 'http://sms.test')), FailureReason::ConnectionFailed],
     'type error' => [fn () => new TypeError('boom'), FailureReason::Unconfirmed],
     'plain exception' => [fn () => new Exception('boom'), FailureReason::Unconfirmed],
     'wrapped connect error' => [fn () => new Exception('failed', 0, new ConnectException('cURL error 7: Failed to connect', new Request('POST', 'http://sms.test'))), FailureReason::ConnectionFailed],
@@ -205,4 +208,39 @@ it('keeps the gateway rejection when a failure listener throws', function () {
     expect($response->getErrorCode())->toBe('1')
         ->and($response->getFailureReason())->toBeNull()
         ->and($calls)->toBe(1);
+});
+
+it('returns the timeout when a failure listener throws', function () {
+    Event::listen(TextifyFailed::class, fn () => throw new ConnectException('cURL error 7: Failed to connect', new Request('POST', 'http://hook.test')));
+
+    $response = reveProviderReplying(new ConnectException('cURL error 28: Operation timed out after 30001 milliseconds', new Request('POST', 'http://sms.test')))
+        ->send(new TextifyMessage('01712345678', 'Hello'));
+
+    expect($response->getErrorCode())->toBe('TIMEOUT')->and($response->getFailureReason())->toBe('TIMEOUT');
+});
+
+it('still dispatches TextifyFailed when the tracker cannot record a failure', function () {
+    $calls = 0;
+    Event::listen(TextifyFailed::class, function () use (&$calls) {
+        $calls++;
+    });
+    $tracker = Mockery::mock(ActivityTrackerInterface::class)->shouldIgnoreMissing();
+    $tracker->shouldReceive('trackFailed')->andThrow(new RuntimeException('tracker down'));
+    $provider = reveProviderReplying(new ConnectException('cURL error 28: Operation timed out after 30001 milliseconds', new Request('POST', 'http://sms.test')));
+    (new ReflectionProperty($provider, 'activityTracker'))->setValue($provider, $tracker);
+
+    $response = $provider->send(new TextifyMessage('01712345678', 'Hello'));
+
+    expect($response->getErrorCode())->toBe('TIMEOUT')->and($calls)->toBe(1);
+});
+
+it('returns success when the tracker fails after the gateway accepted the SMS', function () {
+    $tracker = Mockery::mock(ActivityTrackerInterface::class)->shouldIgnoreMissing();
+    $tracker->shouldReceive('trackSent')->once()->andThrow(new RuntimeException('tracker down'));
+    $provider = reveProviderReplying(new Response(200, [], '{"Status":"0","Message_ID":"m1"}'));
+    (new ReflectionProperty($provider, 'activityTracker'))->setValue($provider, $tracker);
+
+    $response = $provider->send(new TextifyMessage('01712345678', 'Hello'));
+
+    expect($response->isSuccessful())->toBeTrue()->and($response->getMessageId())->toBe('m1');
 });

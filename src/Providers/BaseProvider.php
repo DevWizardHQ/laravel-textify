@@ -222,7 +222,7 @@ abstract class BaseProvider implements TextifyProviderInterface
             );
 
             // Track failed activity
-            $this->activityTracker->trackFailed($message, $response, $this->getName());
+            $this->reportSafely(fn () => $this->activityTracker->trackFailed($message, $response, $this->getName()));
 
             // Log exception for debugging
             Log::error('Textify sending failed with exception', [
@@ -232,9 +232,21 @@ abstract class BaseProvider implements TextifyProviderInterface
                 'trace' => $e->getTraceAsString(),
             ]);
 
-            event(new TextifyFailed($message, $response, $this->getName(), $e));
+            $this->reportSafely(fn () => event(new TextifyFailed($message, $response, $this->getName(), $e)));
 
             return $response;
+        }
+    }
+
+    private function reportSafely(\Closure $report): void
+    {
+        try {
+            $report();
+        } catch (\Throwable $e) {
+            Log::error('Textify could not report a failed SMS', [
+                'provider' => $this->getName(),
+                'error' => $e->getMessage(),
+            ]);
         }
     }
 
