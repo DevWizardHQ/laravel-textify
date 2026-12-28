@@ -54,6 +54,18 @@ parameters:
 			count: 1
 			path: src/Providers/Global/NexmoProvider.php
 		-
+			message: "#Instantiated class Vonage\\\\Client\\\\Exception\\\\RequestException not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Call to method setEntity\\(\\) on an unknown class Vonage\\\\Client\\\\Exception\\\\RequestException#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Throwing object of an unknown class Vonage\\\\Client\\\\Exception\\\\RequestException#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
 			message: "#Class Vonage\\\\Client\\\\Exception\\\\ServerException not found#"
 			count: 1
 			path: src/Providers/Global/NexmoProvider.php
