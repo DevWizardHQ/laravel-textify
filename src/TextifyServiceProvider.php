@@ -68,6 +68,15 @@ class TextifyServiceProvider extends PackageServiceProvider
     {
         $this->registerProviderFactories();
         $this->registerNotificationChannel();
+        $this->reuseExistingMigration();
+    }
+
+    private function reuseExistingMigration(): void
+    {
+        if ($this->app->runningInConsole() && ($existing = PublishTableCommand::existingMigrations()) !== []) {
+            $stub = $this->package->basePath('/../database/migrations/create_textify_table.php.stub');
+            $this->publishes([$stub => $existing[0]], 'textify-migrations');
+        }
     }
 
     protected function registerProviderFactories(): void
