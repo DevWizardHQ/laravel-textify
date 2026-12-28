@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace DevWizard\Textify\Exceptions;
 
+use DevWizard\Textify\Support\SafeLog;
 use Exception;
 
 class TextifyException extends Exception
@@ -19,6 +20,19 @@ class TextifyException extends Exception
     public function getProvider(): string
     {
         return $this->provider;
+    }
+
+    public static function queuedCopy(\Throwable $exception, string $provider): self
+    {
+        $code = $exception->getCode();
+        $copy = new self(SafeLog::redact($exception->getMessage()), is_int($code) ? $code : 0, null, $provider);
+
+        // The trace of either exception can hold closures or streams, which cannot be serialized.
+        foreach (['trace' => [], 'file' => $exception->getFile(), 'line' => $exception->getLine()] as $name => $value) {
+            (new \ReflectionProperty(Exception::class, $name))->setValue($copy, $value);
+        }
+
+        return $copy;
     }
 
     public static function providerNotFound(string $provider): self
