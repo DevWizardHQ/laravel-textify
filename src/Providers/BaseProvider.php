@@ -14,9 +14,9 @@ use DevWizard\Textify\Events\TextifySent;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Factories\ActivityTrackerFactory;
 use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\Flag;
 use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\Client;
-use Illuminate\Support\Facades\Log;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -174,14 +174,14 @@ abstract class BaseProvider implements TextifyProviderInterface
             );
 
             // Dispatch sending event
-            event(new TextifySending($formattedMessage, $this->getName()));
+            $this->emit(new TextifySending($formattedMessage, $this->getName()));
 
             // Track sending attempt
             $this->activityTracker->trackSending($formattedMessage, $this->getName());
 
             // Log for debugging (if enabled)
-            if (config('textify.logging.enabled', true)) {
-                Log::info('Textify sending attempt', [
+            if (Flag::on('textify.logging.enabled')) {
+                SafeLog::write('info', 'Textify sending attempt', [
                     'provider' => $this->getName(),
                     'to' => $formattedMessage->getTo(),
                     'message_id' => $formattedMessage->getId(),
@@ -198,22 +198,22 @@ abstract class BaseProvider implements TextifyProviderInterface
             if ($response->isSuccessful()) {
                 $this->activityTracker->trackSent($formattedMessage, $response, $this->getName());
 
-                if (config('textify.logging.log_successful', true)) {
-                    Log::info('Textify sent successfully', [
+                if (Flag::on('textify.logging.enabled') && config('textify.logging.log_successful', true)) {
+                    SafeLog::write('info', 'Textify sent successfully', [
                         'provider' => $this->getName(),
                         'message_id' => $formattedMessage->getId(),
                         'provider_message_id' => $response->getMessageId(),
                     ]);
                 }
 
-                event(new TextifySent($formattedMessage, $response, $this->getName()));
+                $this->emit(new TextifySent($formattedMessage, $response, $this->getName()));
             } else {
                 $response = $this->withResolvedReason($response);
 
                 $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName());
 
-                if (config('textify.logging.log_failed', true)) {
-                    Log::error('Textify sending failed', [
+                if (Flag::on('textify.logging.enabled') && config('textify.logging.log_failed', true)) {
+                    SafeLog::write('error', 'Textify sending failed', [
                         'provider' => $this->getName(),
                         'message_id' => $formattedMessage->getId(),
                         'error_code' => $response->getErrorCode(),
@@ -221,7 +221,7 @@ abstract class BaseProvider implements TextifyProviderInterface
                     ]);
                 }
 
-                event(new TextifyFailed($formattedMessage, $response, $this->getName()));
+                $this->emit(new TextifyFailed($formattedMessage, $response, $this->getName()));
             }
 
             return $response;
@@ -245,17 +245,25 @@ abstract class BaseProvider implements TextifyProviderInterface
             // Track failed activity
             $this->reportSafely(fn () => $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName()));
 
-            // Log exception for debugging
-            SafeLog::write('error', 'Textify sending failed with exception', [
-                'provider' => $this->getName(),
-                'to' => $message->to,
-                'error' => SafeLog::redact($e->getMessage()),
-                'trace' => $e->getTraceAsString(),
-            ]);
+            if (Flag::on('textify.logging.enabled')) {
+                SafeLog::write('error', 'Textify sending failed with exception', [
+                    'provider' => $this->getName(),
+                    'to' => $message->to,
+                    'error' => SafeLog::redact($e->getMessage()),
+                    'trace' => $e->getTraceAsString(),
+                ]);
+            }
 
-            $this->reportSafely(fn () => event(new TextifyFailed($formattedMessage, $response, $this->getName(), $e)));
+            $this->reportSafely(fn () => $this->emit(new TextifyFailed($formattedMessage, $response, $this->getName(), $e)));
 
             return $response;
+        }
+    }
+
+    private function emit(object $event): void
+    {
+        if (Flag::on('textify.events.enabled')) {
+            event($event);
         }
     }
 

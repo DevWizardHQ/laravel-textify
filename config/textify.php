@@ -261,7 +261,7 @@ return [
         'enabled' => env('TEXTIFY_LOGGING_ENABLED', true),
         'log_successful' => env('TEXTIFY_LOG_SUCCESSFUL', false),
         'log_failed' => env('TEXTIFY_LOG_FAILED', true),
-        'log_channel' => env('TEXTIFY_LOG_CHANNEL', 'stack'),
+        'log_channel' => env('TEXTIFY_LOG_CHANNEL'),
     ],
 
     /*

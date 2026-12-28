@@ -11,7 +11,13 @@ final class SafeLog
     public static function write(string $level, string $message, array $context = []): void
     {
         try {
-            Log::log($level, $message, $context);
+            $channel = config('textify.logging.log_channel');
+
+            if (is_string($channel) && $channel !== '') {
+                Log::channel($channel)->log($level, $message, $context);
+            } else {
+                Log::log($level, $message, $context);
+            }
         } catch (\Throwable) {
         }
     }

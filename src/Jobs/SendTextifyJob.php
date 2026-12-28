@@ -11,6 +11,7 @@ use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Facades\Textify;
 use DevWizard\Textify\Routing\FailureReason;
 use DevWizard\Textify\Routing\ProviderRouter;
+use DevWizard\Textify\Support\Flag;
 use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
@@ -165,8 +166,7 @@ class SendTextifyJob implements ShouldQueue
             $provider = $thrower ?: $provider;
         }
 
-        // Log the failure
-        logger()->error('Textify Job Failed', [
+        SafeLog::write('error', 'Textify Job Failed', [
             'message_id' => $this->message->getId(),
             'to' => $this->message->to,
             'provider' => $provider,
@@ -174,7 +174,8 @@ class SendTextifyJob implements ShouldQueue
             'trace' => $exception->getTraceAsString(),
         ]);
 
-        // Optionally dispatch a failed event
-        event(new TextifyJobFailed($this->message, $provider, $exception));
+        if (Flag::on('textify.events.enabled')) {
+            event(new TextifyJobFailed($this->message, $provider, $exception));
+        }
     }
 }
