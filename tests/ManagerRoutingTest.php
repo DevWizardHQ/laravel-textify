@@ -262,3 +262,51 @@ it('queues the first via() provider and a sender it can carry', function (Closur
     'sender array with via' => [fn ($textify) => $textify->via('b')->from(['a' => 'A-NAME', 'b' => 'B-NAME']), 'b', 'B-NAME'],
     'blank sender' => [fn ($textify) => $textify->from(' '), 'default', null],
 ]);
+
+it('queues the own first provider of a manager without live config', function (Closure $prepare) {
+    config()->set('queue.default', 'sync');
+    $fakes = managerFakes();
+    $own = new TextifyManager(['default' => 'b,c']);
+
+    $prepare($own->to('01711111111')->message('Hi'))->queue();
+
+    expect(managerCounts($fakes))->toBe([0, 1, 0]);
+
+    Queue::fake();
+    $prepare($own->to('01711111111')->message('Hi'))->queue();
+
+    Queue::assertPushed(SendTextifyJob::class, fn (SendTextifyJob $job): bool => $job->provider === 'b');
+})->with([
+    'no sender' => [fn ($textify) => $textify],
+    'plain sender' => [fn ($textify) => $textify->from('X')],
+    'sender array' => [fn ($textify) => $textify->from(['b' => 'B-NAME'])],
+]);
+
+it('leaves the provider to the worker with live config', function () {
+    Queue::fake();
+    $fakes = managerFakes();
+
+    Textify::to('01711111111')->message('Hi')->queue();
+
+    $job = Queue::pushed(SendTextifyJob::class)->first();
+    config()->set('textify.default', 'b');
+    $job->handle();
+
+    expect($job->provider)->toBe('default')
+        ->and(managerCounts($fakes))->toBe([0, 1, 0]);
+});
+
+it('reports config problems once per send and still rotates every recipient', function (Closure $send) {
+    Log::spy();
+    config()->set('textify.default', 'a,b');
+    config()->set('textify.fallback', 'typo');
+    $fakes = managerFakes();
+
+    $send(['01711111111', '01722222222', '01733333333']);
+
+    expect(managerCounts($fakes))->toBe([2, 1, 0]);
+    Log::shouldHaveReceived('log')->withArgs(fn (string $level, string $message): bool => str_contains($message, 'typo'))->once();
+})->with([
+    'simple bulk' => [fn (array $numbers) => Textify::send($numbers, 'Hi')],
+    'structured bulk' => [fn (array $numbers) => Textify::send(array_map(fn (string $to): array => ['to' => $to, 'message' => 'Hi'], $numbers))],
+]);

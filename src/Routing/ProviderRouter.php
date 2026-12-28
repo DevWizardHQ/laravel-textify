@@ -17,6 +17,8 @@ final class ProviderRouter
 {
     private Closure $random;
 
+    private bool $problemsReported = false;
+
     /**
      * @param  Closure(string): TextifyProviderInterface  $resolve
      * @param  ?Closure(int): int  $random  returns 1..max
@@ -74,9 +76,7 @@ final class ProviderRouter
 
     public function send(string $to, string $message, string|array|null $from, ?array $via = null, ?array $fallbacks = null, array $metadata = []): TextifyResponse
     {
-        foreach ($this->config->problems as $problem) {
-            SafeLog::write('warning', "Textify config: {$problem}");
-        }
+        $this->reportProblems();
 
         $queue = $this->candidates($via, $fallbacks) ?: throw $this->emptyPool($fallbacks);
         $pooled = count($queue) > 1;
@@ -190,6 +190,19 @@ final class ProviderRouter
             : TextifyResponse::failed('Invalid phone number format', TextifyResponse::ERROR_INVALID_PHONE_NUMBER);
 
         return $failed->withRouting(null, $attempts);
+    }
+
+    private function reportProblems(): void
+    {
+        if ($this->problemsReported) {
+            return;
+        }
+
+        $this->problemsReported = true;
+
+        foreach ($this->config->problems as $problem) {
+            SafeLog::write('warning', "Textify config: {$problem}");
+        }
     }
 
     private function emptyPool(?array $fallbacks): TextifyException

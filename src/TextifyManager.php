@@ -198,23 +198,23 @@ class TextifyManager implements TextifyManagerInterface
     protected function processSend(string|array $contacts, ?string $message, string|array|null $from): mixed
     {
         if (is_string($contacts)) {
-            return $this->sendOne($contacts, $message, $from);
+            return $this->sendOne($this->router(), $contacts, $message, $from);
         }
 
         if ($this->isStructuredArray($contacts)) {
-            return $this->sendStructuredArray($contacts, $from);
+            return $this->sendStructuredArray($contacts, $this->router(), $from);
         }
 
         if ($message !== null) {
-            return $this->sendToMultiple($contacts, $message, $from);
+            return $this->sendToMultiple($contacts, $message, $this->router(), $from);
         }
 
         throw new TextifyException('Invalid array format. Provide structured array with to/message or simple array with message parameter.');
     }
 
-    protected function sendOne(string $to, string $message, string|array|null $from, array $metadata = []): TextifyResponse
+    protected function sendOne(ProviderRouter $router, string $to, string $message, string|array|null $from, array $metadata = []): TextifyResponse
     {
-        return $this->router()->send($to, $message, $from, $this->viaProviders, $this->fallbackProviders, $metadata);
+        return $router->send($to, $message, $from, $this->viaProviders, $this->fallbackProviders, $metadata);
     }
 
     /**
@@ -234,11 +234,12 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * Send structured array of messages
      */
-    protected function sendStructuredArray(array $messages, string|array|null $from = null): array
+    protected function sendStructuredArray(array $messages, ProviderRouter $router, string|array|null $from = null): array
     {
         $responses = [];
         foreach ($messages as $messageData) {
             $responses[] = $this->sendOne(
+                $router,
                 $messageData['to'],
                 $messageData['message'],
                 $this->sender($messageData['from'] ?? null) ?? $from,
@@ -252,11 +253,11 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * Send same message to multiple phone numbers
      */
-    protected function sendToMultiple(array $phoneNumbers, string $message, string|array|null $from): array
+    protected function sendToMultiple(array $phoneNumbers, string $message, ProviderRouter $router, string|array|null $from): array
     {
         $responses = [];
         foreach ($phoneNumbers as $phoneNumber) {
-            $responses[] = $this->sendOne($phoneNumber, $message, $from);
+            $responses[] = $this->sendOne($router, $phoneNumber, $message, $from);
         }
 
         return $responses;
@@ -352,11 +353,10 @@ class TextifyManager implements TextifyManagerInterface
 
     protected function dispatchQueuedMessage(string $to, string $message, string|array|null $from, array $metadata, ?string $queueName, int $position): mixed
     {
-        $provider = $this->viaProviders[0] ?? null;
+        // Without live config the worker cannot see this manager's providers, and a sender array names only one.
+        $provider = $this->liveConfig && ! is_array($from) ? ($this->viaProviders[0] ?? null) : $this->firstProvider();
 
-        // The job carries one name, so a per-provider sender pins the job to the provider it names.
         if (is_array($from)) {
-            $provider ??= $this->routingConfig()->active[0] ?? null;
             $from = SenderResolver::clean($from[$provider ?? ''] ?? null);
         }
 
@@ -375,12 +375,17 @@ class TextifyManager implements TextifyManagerInterface
         return dispatch($job);
     }
 
+    protected function firstProvider(): ?string
+    {
+        return $this->viaProviders[0] ?? $this->routingConfig()->active[0] ?? null;
+    }
+
     /**
      * {@inheritdoc}
      */
     public function getDriver(?string $name = null): TextifyProviderInterface
     {
-        $name = $name ?: ($this->viaProviders[0] ?? $this->routingConfig()->active[0] ?? null);
+        $name = $name ?: $this->firstProvider();
 
         if (! $name) {
             throw TextifyException::providerNotFound('No default provider configured');
@@ -465,7 +470,7 @@ class TextifyManager implements TextifyManagerInterface
      */
     public function getBalance(?string $provider = null): float
     {
-        $driverName = $provider ?? $this->viaProviders[0] ?? $this->routingConfig()->active[0] ?? null;
+        $driverName = $provider ?? $this->firstProvider();
 
         if (! $driverName) {
             throw new TextifyException('No provider specified and no default provider configured');
