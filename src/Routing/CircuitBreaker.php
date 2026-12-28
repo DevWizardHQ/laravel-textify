@@ -1,0 +1,137 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DevWizard\Textify\Routing;
+
+use Closure;
+use DevWizard\Textify\Support\SafeLog;
+use Illuminate\Contracts\Cache\Repository;
+use Illuminate\Support\Facades\Cache;
+
+final class CircuitBreaker
+{
+    public const CLOSED = 'closed';
+
+    public const OPEN = 'open';
+
+    public const HALF_OPEN = 'half_open';
+
+    private const PROBE_SECONDS = 120;
+
+    private const OPEN_UNTIL_GRACE_SECONDS = 86400;
+
+    public function __construct(
+        private ?string $store,
+        private bool $enabled,
+        private int $threshold,
+        private int $cooldown,
+    ) {}
+
+    public function state(string $provider): string
+    {
+        return $this->guard($provider, self::CLOSED, function (Repository $cache) use ($provider): string {
+            $openUntil = $cache->get($this->key($provider, 'open_until'));
+
+            return match (true) {
+                $openUntil === null => self::CLOSED,
+                $this->coolingDown($openUntil), $cache->has($this->key($provider, 'probe')) => self::OPEN,
+                default => self::HALF_OPEN,
+            };
+        });
+    }
+
+    public function acquire(string $provider): bool
+    {
+        return $this->guard($provider, true, function (Repository $cache) use ($provider): bool {
+            $openUntil = $cache->get($this->key($provider, 'open_until'));
+
+            if ($openUntil === null) {
+                return true;
+            }
+
+            return ! $this->coolingDown($openUntil)
+                && $cache->add($this->key($provider, 'probe'), 1, self::PROBE_SECONDS);
+        });
+    }
+
+    public function recordSuccess(string $provider): void
+    {
+        $this->guard($provider, null, function (Repository $cache) use ($provider): void {
+            $wasOpened = $cache->get($this->key($provider, 'open_until')) !== null;
+
+            foreach (['failures', 'open_until', 'probe'] as $name) {
+                $cache->forget($this->key($provider, $name));
+            }
+
+            if ($wasOpened) {
+                SafeLog::write('info', 'Textify provider restored', ['provider' => $provider]);
+            }
+        });
+    }
+
+    public function recordFailure(string $provider, ?FailureReason $reason): void
+    {
+        $this->guard($provider, null, function (Repository $cache) use ($provider, $reason): void {
+            $openUntil = $cache->get($this->key($provider, 'open_until'));
+            $opensAtOnce = $reason?->opensBreakerAtOnce() ?? false;
+
+            if (! $opensAtOnce && ! $reason?->countsTowardBreaker()) {
+                if ($openUntil !== null && ! $this->coolingDown($openUntil)) {
+                    $cache->forget($this->key($provider, 'probe'));
+                }
+
+                return;
+            }
+
+            if ($openUntil === null && ! $opensAtOnce) {
+                $failures = $this->key($provider, 'failures');
+                $cache->add($failures, 0, $this->cooldown);
+
+                if ((int) $cache->increment($failures) < $this->threshold) {
+                    return;
+                }
+            }
+
+            $cache->put(
+                $this->key($provider, 'open_until'),
+                now()->getTimestamp() + $this->cooldown,
+                $this->cooldown + self::OPEN_UNTIL_GRACE_SECONDS,
+            );
+            $cache->forget($this->key($provider, 'failures'));
+            $cache->forget($this->key($provider, 'probe'));
+
+            if ($openUntil === null || ! $this->coolingDown($openUntil)) {
+                SafeLog::write('warning', 'Textify provider paused', ['provider' => $provider]);
+            }
+        });
+    }
+
+    private function guard(string $provider, mixed $whenClosed, Closure $work): mixed
+    {
+        if (! $this->enabled) {
+            return $whenClosed;
+        }
+
+        try {
+            return $work(Cache::store($this->store));
+        } catch (\Throwable $exception) {
+            SafeLog::write('warning', 'Textify circuit breaker cache unavailable', [
+                'provider' => $provider,
+                'error' => $exception->getMessage(),
+            ]);
+
+            return $whenClosed;
+        }
+    }
+
+    private function coolingDown(mixed $openUntil): bool
+    {
+        return now()->getTimestamp() < (int) $openUntil;
+    }
+
+    private function key(string $provider, string $name): string
+    {
+        return "textify:breaker:{$provider}:{$name}";
+    }
+}
