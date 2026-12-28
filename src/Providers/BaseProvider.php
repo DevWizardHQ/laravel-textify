@@ -17,6 +17,7 @@ use DevWizard\Textify\Routing\FailureReason;
 use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\Client;
 use Illuminate\Support\Facades\Log;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * BaseProvider - Abstract base class for all SMS providers
@@ -288,6 +289,23 @@ abstract class BaseProvider implements TextifyProviderInterface
     protected function errorReasons(): array
     {
         return [];
+    }
+
+    /** @param \Closure(): ResponseInterface $request */
+    protected function balanceReply(\Closure $request): string
+    {
+        try {
+            return $request()->getBody()->getContents();
+        } catch (\Exception $e) {
+            throw $this->balanceError($e->getMessage());
+        }
+    }
+
+    protected function balanceError(?string $reason = null): TextifyException
+    {
+        $reason = SafeLog::redact($reason ?? 'the reply could not be read');
+
+        return new TextifyException("Could not get the {$this->getName()} balance: {$reason}", 0, null, $this->getName());
     }
 
     protected function decodeReply(string $body): array

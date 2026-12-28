@@ -118,23 +118,19 @@ class AlphaSmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        try {
-            $response = $this->client->get('/user/balance/', [
-                'query' => [
-                    'api_key' => $this->config['api_key'],
-                ],
-            ]);
+        $body = json_decode($this->balanceReply(fn () => $this->client->get('/user/balance/', [
+            'query' => [
+                'api_key' => $this->config['api_key'],
+            ],
+        ])), true);
 
-            $body = json_decode($response->getBody()->getContents(), true);
+        $balance = $body['data']['balance'] ?? null;
 
-            if ($response->getStatusCode() === 200 && isset($body['error']) && (int) $body['error'] === 0) {
-                return (float) ($body['data']['balance'] ?? 0.0);
-            }
-
-            return 0.0;
-        } catch (GuzzleException $e) {
-            return 0.0;
+        if ($this->replyString($body['error'] ?? null) !== '0' || ! is_numeric($balance)) {
+            throw $this->balanceError($this->replyString($body['msg'] ?? null));
         }
+
+        return (float) $balance;
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool

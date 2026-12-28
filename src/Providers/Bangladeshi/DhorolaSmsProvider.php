@@ -178,24 +178,19 @@ class DhorolaSmsProvider extends BaseProvider
      */
     public function getBalance(): float
     {
-        try {
-            $response = $this->client->get('/getbalancev3', [
-                'query' => [
-                    'apikey' => $this->config['api_key'],
-                ],
-            ]);
+        $data = json_decode($this->balanceReply(fn () => $this->client->get('/getbalancev3', [
+            'query' => [
+                'apikey' => $this->config['api_key'],
+            ],
+        ])), true);
 
-            $data = json_decode($response->getBody()->getContents(), true);
+        $balance = $this->replyString($data['response'] ?? null);
 
-            // Response format: {"response": "xxxx.xx"}
-            if (isset($data['response']) && is_string($data['response'])) {
-                return (float) $data['response'];
-            }
-
-            return 0.0;
-        } catch (\Exception $e) {
-            return 0.0;
+        if (! is_numeric($balance)) {
+            throw $this->balanceError($balance);
         }
+
+        return (float) $balance;
     }
 
     /**

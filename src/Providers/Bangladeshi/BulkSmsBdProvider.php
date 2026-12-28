@@ -180,29 +180,20 @@ class BulkSmsBdProvider extends BaseProvider
      */
     public function getBalance(): float
     {
-        try {
-            $response = $this->client->get('/api/getBalanceApi', [
-                'query' => [
-                    'api_key' => $this->config['api_key'],
-                ],
-            ]);
+        $body = trim($this->balanceReply(fn () => $this->client->get('/api/getBalanceApi', [
+            'query' => [
+                'api_key' => $this->config['api_key'],
+            ],
+        ])));
 
-            $responseBody = $response->getBody()->getContents();
-            // Try to decode as JSON first
-            $data = json_decode($responseBody, true);
-            if (json_last_error() === JSON_ERROR_NONE && isset($data['balance'])) {
-                return (float) $data['balance'];
-            }
+        $data = json_decode($body, true);
+        $balance = is_array($data) ? ($data['balance'] ?? null) : $body;
 
-            // If plain text response, try to extract balance number
-            if (preg_match('/(\d+(?:\.\d+)?)/', $responseBody, $matches)) {
-                return (float) $matches[1];
-            }
-
-            return 0.0;
-        } catch (\Exception $e) {
-            return 0.0;
+        if (! is_numeric($balance) || (! is_array($data) && preg_match('/^1\d{3}$/', $body) === 1)) {
+            throw $this->balanceError($this->errorText($data['error_message'] ?? null));
         }
+
+        return (float) $balance;
     }
 
     /**

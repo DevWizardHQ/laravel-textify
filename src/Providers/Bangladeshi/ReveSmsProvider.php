@@ -8,8 +8,9 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Routing\FailureReason;
-use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\UriResolver;
+use GuzzleHttp\Psr7\Utils;
 
 class ReveSmsProvider extends BaseProvider
 {
@@ -155,46 +156,22 @@ class ReveSmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        try {
-            // Get balance URI from config or use default
-            $balanceUri = $this->config['balance_uri'] ?? 'http://apismpp.revesms.com';
+        $uri = UriResolver::resolve(
+            Utils::uriFor(($this->config['balance_uri'] ?? null) ?: 'http://apismpp.revesms.com'),
+            Utils::uriFor('/sms/smsConfiguration/smsClientBalance.jsp')
+        );
 
-            // Create a separate client for balance API if needed
-            $balanceClient = new Client([
-                ...$this->getClientConfig(),
-                'base_uri' => $balanceUri,
-            ]);
+        $balance = trim($this->balanceReply(fn () => $this->client->get($uri, [
+            'query' => [
+                'client' => $this->config['client_id'],
+            ],
+        ])));
 
-            $response = $balanceClient->get('/sms/smsConfiguration/smsClientBalance.jsp', [
-                'query' => [
-                    'client' => $this->config['client_id'],
-                ],
-            ]);
-
-            $responseBody = $response->getBody()->getContents();
-
-            // REVE SMS balance API returns plain text with the balance amount
-            // The response is typically just the balance number
-            if ($response->getStatusCode() === 200) {
-                $balance = trim($responseBody);
-
-                // Check if the response is numeric
-                if (is_numeric($balance)) {
-                    return (float) $balance;
-                }
-
-                // If response contains text, try to extract number
-                if (preg_match('/[\d.]+/', $balance, $matches)) {
-                    return (float) $matches[0];
-                }
-            }
-
-            return 0.0;
-        } catch (GuzzleException $e) {
-            // Return 0.0 on error - the actual error handling should be done
-            // by the calling code if needed
-            return 0.0;
+        if (! is_numeric($balance)) {
+            throw $this->balanceError();
         }
+
+        return (float) $balance;
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool

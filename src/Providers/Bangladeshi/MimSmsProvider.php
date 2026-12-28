@@ -7,7 +7,6 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
-use GuzzleHttp\Exception\GuzzleException;
 
 class MimSmsProvider extends BaseProvider
 {
@@ -104,33 +103,23 @@ class MimSmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        try {
-            $payload = [
+        $body = json_decode($this->balanceReply(fn () => $this->client->post('/api/SmsSending/balanceCheck', [
+            'json' => [
                 'UserName' => $this->config['username'],
                 'Apikey' => $this->config['apikey'],
-            ];
+            ],
+            'headers' => [
+                'Content-Type' => 'application/json',
+            ],
+        ])), true);
 
-            $response = $this->client->post('/api/SmsSending/balanceCheck', [
-                'json' => $payload,
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                ],
-            ]);
+        $result = $this->replyString($body['responseResult'] ?? null);
 
-            $body = json_decode($response->getBody()->getContents(), true);
-
-            if (
-                $response->getStatusCode() === 200 &&
-                isset($body['statusCode']) && $body['statusCode'] === '200' &&
-                isset($body['responseResult'])
-            ) {
-                return (float) $body['responseResult'];
-            }
-
-            return 0.0;
-        } catch (GuzzleException $e) {
-            return 0.0;
+        if ($this->replyString($body['statusCode'] ?? null) !== '200' || ! is_numeric($result)) {
+            throw $this->balanceError($result);
         }
+
+        return (float) $result;
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool

@@ -6,6 +6,7 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
 use GuzzleHttp\Exception\GuzzleException;
 
@@ -108,9 +109,7 @@ class EsmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        // eSMS API documentation doesn't specify a balance endpoint
-        // Return 0.0 as balance checking is not available
-        return 0.0;
+        throw new TextifyException('eSMS does not support a balance check', 0, null, $this->name);
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool

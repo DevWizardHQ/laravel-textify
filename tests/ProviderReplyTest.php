@@ -3,6 +3,7 @@
 declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyMessage;
+use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\Bangladeshi\AlphaSmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\BulkSmsBdProvider;
 use DevWizard\Textify\Providers\Bangladeshi\DhorolaSmsProvider;
@@ -197,3 +198,67 @@ it('reads a BulkSMSBD JSON reply by response_code', function (string $body, bool
     'unlisted without text' => ['{"response_code":1999}', false, '1999', 'Unknown error occurred', null],
     'odd types' => ['{"response_code":["x"],"error_message":[["y"]]}', false, 'UNKNOWN_ERROR', 'Unknown error occurred', null],
 ]);
+
+it('returns the balance from a readable reply', function (string $class, string $body, float $balance) {
+    expect(bdProvider($class, [], new Response(200, [], $body))->getBalance())->toBe($balance);
+})->with([
+    'alpha' => [AlphaSmsProvider::class, '{"error":0,"data":{"balance":"12.50"}}', 12.5],
+    'alpha zero' => [AlphaSmsProvider::class, '{"error":"0","data":{"balance":0}}', 0.0],
+    'mimsms string status' => [MimSmsProvider::class, '{"statusCode":"200","responseResult":"500.25"}', 500.25],
+    'mimsms integer status' => [MimSmsProvider::class, '{"statusCode":200,"responseResult":500.25}', 500.25],
+    'dhorola string' => [DhorolaSmsProvider::class, '{"response":"250.5"}', 250.5],
+    'dhorola number' => [DhorolaSmsProvider::class, '{"response":250.5}', 250.5],
+    'bulksmsbd json' => [BulkSmsBdProvider::class, '{"response_code":202,"balance":"99.5"}', 99.5],
+    'bulksmsbd json zero' => [BulkSmsBdProvider::class, '{"balance":0}', 0.0],
+    'bulksmsbd plain' => [BulkSmsBdProvider::class, " 1500.00\n", 1500.0],
+    'reve' => [ReveSmsProvider::class, "100.50\n", 100.5],
+    'reve zero' => [ReveSmsProvider::class, '0', 0.0],
+]);
+
+it('throws when the balance cannot be read', function (string $class, int $status, string $body) {
+    $provider = bdProvider($class, [], new Response($status, [], $body));
+
+    expect(fn () => $provider->getBalance())->toThrow(TextifyException::class, 'balance');
+})->with([
+    'alpha http 401' => [AlphaSmsProvider::class, 401, ''],
+    'alpha error' => [AlphaSmsProvider::class, 200, '{"error":405,"msg":"Invalid key"}'],
+    'alpha text error' => [AlphaSmsProvider::class, 200, '{"error":"bad","data":{"balance":1}}'],
+    'alpha no balance' => [AlphaSmsProvider::class, 200, '{"error":0,"data":{}}'],
+    'mimsms http 500' => [MimSmsProvider::class, 500, ''],
+    'mimsms error' => [MimSmsProvider::class, 200, '{"statusCode":"401","responseResult":"5"}'],
+    'mimsms words' => [MimSmsProvider::class, 200, '{"statusCode":"200","responseResult":"failed"}'],
+    'dhorola auth' => [DhorolaSmsProvider::class, 200, '{"response":"Authentication Failure"}'],
+    'dhorola status list' => [DhorolaSmsProvider::class, 200, '{"response":[{"status":106}]}'],
+    'dhorola http 500' => [DhorolaSmsProvider::class, 500, ''],
+    'bulksmsbd response code' => [BulkSmsBdProvider::class, 200, '{"response_code":1011,"error_message":"User Id not found"}'],
+    'bulksmsbd text balance' => [BulkSmsBdProvider::class, 200, '{"balance":"1,234.50"}'],
+    'bulksmsbd bare code' => [BulkSmsBdProvider::class, 200, '1032'],
+    'bulksmsbd html' => [BulkSmsBdProvider::class, 200, '<h1>Error 503</h1>'],
+    'bulksmsbd http 500' => [BulkSmsBdProvider::class, 500, ''],
+    'reve html' => [ReveSmsProvider::class, 200, '<h1>Error 503</h1>'],
+    'reve empty' => [ReveSmsProvider::class, 200, ''],
+    'reve http 500' => [ReveSmsProvider::class, 500, ''],
+    'esms has no balance call' => [EsmsProvider::class, 200, '1'],
+]);
+
+it('keeps the key out of a balance error', function (string $class) {
+    $provider = bdProvider($class, ['api_key' => 'FAKEKEY123'], new Response(200));
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => HandlerStack::create(new MockHandler([
+        new RuntimeException('cURL error 7 for https://sms.test/balance?api_key=FAKEKEY123'),
+    ]))]));
+
+    expect(fn () => $provider->getBalance())->toThrow(function (TextifyException $e) {
+        expect($e->getMessage())->toContain('https://sms.test/balance')->not->toContain('FAKEKEY123')
+            ->and($e->getPrevious())->toBeNull();
+    });
+})->with([AlphaSmsProvider::class, BulkSmsBdProvider::class, DhorolaSmsProvider::class, MimSmsProvider::class, ReveSmsProvider::class]);
+
+it('asks REVE for the balance on balance_uri', function () {
+    $mock = new MockHandler([new Response(200, [], '1')]);
+    $provider = new ReveSmsProvider([...bdConfig(), 'balance_uri' => 'http://balance.test:8080/ignored/']);
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => HandlerStack::create($mock), 'base_uri' => 'http://send.test']));
+
+    $provider->getBalance();
+
+    expect((string) $mock->getLastRequest()->getUri())->toBe('http://balance.test:8080/sms/smsConfiguration/smsClientBalance.jsp?client=c');
+});

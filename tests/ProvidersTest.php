@@ -382,17 +382,10 @@ it('can check balance with REVE SMS provider', function () {
         'apikey' => 'test_api_key',
         'secretkey' => 'test_secret_key',
         'client_id' => 'test_client_id',
-        'sender_id' => 'TEST',
-        'balance_uri' => 'http://apismpp.revesms.com',
-        'timeout' => 30,
-        'verify_ssl' => true,
     ]);
 
-    // Use reflection to get the balance - we need to mock the HTTP client used in getBalance
-    $balance = $provider->getBalance();
+    $reflection = new \ReflectionClass($provider);
+    $reflection->getProperty('client')->setValue($provider, $client);
 
-    // Since we can't easily mock the internal Guzzle client in getBalance,
-    // we'll just ensure the method exists and returns a float
-    expect($balance)->toBeFloat();
-    expect($balance)->toBeGreaterThanOrEqual(0.0);
+    expect($provider->getBalance())->toBe(100.5);
 });
