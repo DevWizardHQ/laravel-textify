@@ -65,7 +65,7 @@ class TwilioProvider extends BaseProvider
 
     private function buildHttpClient(): \GuzzleHttp\Client
     {
-        $timeout = $this->config['timeout'] ?? 30;
+        $timeout = $this->timeoutSetting('timeout', 30);
         $stack = HandlerStack::create();
 
         // Twilio passes 'timeout' => null per request, which overrides a client default.
@@ -76,7 +76,7 @@ class TwilioProvider extends BaseProvider
 
         return new \GuzzleHttp\Client([
             'handler' => $stack,
-            'connect_timeout' => $this->config['connect_timeout'] ?? 10,
+            'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
         ]);
     }
 

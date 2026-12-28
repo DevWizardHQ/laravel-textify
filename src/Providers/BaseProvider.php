@@ -99,10 +99,28 @@ abstract class BaseProvider implements TextifyProviderInterface
     protected function getClientConfig(): array
     {
         return [
-            'timeout' => $this->config['timeout'] ?? 30,
-            'connect_timeout' => $this->config['connect_timeout'] ?? 10,
-            'verify' => $this->config['verify_ssl'] ?? false,
+            'timeout' => $this->timeoutSetting('timeout', 30),
+            'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
+            'verify' => $this->verifySetting(false),
         ];
+    }
+
+    protected function timeoutSetting(string $key, int $default): int|float
+    {
+        $value = $this->config[$key] ?? null;
+
+        return is_numeric($value) ? $value + 0 : $default;
+    }
+
+    protected function verifySetting(bool $default): bool|string
+    {
+        $value = $this->config['verify_ssl'] ?? null;
+
+        if ($value === null || (is_string($value) && trim($value) === '')) {
+            return $default;
+        }
+
+        return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? (is_string($value) ? $value : $default);
     }
 
     /**

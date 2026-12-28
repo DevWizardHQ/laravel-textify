@@ -7,6 +7,7 @@ use DevWizard\Textify\Providers\Bangladeshi\DhorolaSmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\EsmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\MimSmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\ReveSmsProvider;
+use DevWizard\Textify\Providers\Bangladeshi\SasBulkSmsProvider;
 
 /**
  * Helper function to get client config using reflection
@@ -98,3 +99,31 @@ it('ensures ReveSmsProvider balance client also respects SSL verification settin
     // Verify that the provider is properly configured
     expect($provider)->toBeInstanceOf(ReveSmsProvider::class);
 });
+
+it('reads verify_ssl from env', function (string $class, mixed $value, bool|string $expected) {
+    $provider = new $class(['apikey' => 'k', 'secretkey' => 's', 'client_id' => 'c', 'api_key' => 'k', 'verify_ssl' => $value]);
+
+    expect(getClientConfig($provider)['verify'])->toBe($expected);
+})->with([
+    ReveSmsProvider::class,
+    SasBulkSmsProvider::class,
+    AlphaSmsProvider::class,
+])->with([
+    'true' => ['TRUE', true],
+    'false' => ['False', false],
+    'one' => ['1', true],
+    'zero' => ['0', false],
+    'yes' => ['yes', true],
+    'no' => ['no', false],
+    'on' => ['On', true],
+    'off' => ['off', false],
+    'integer one' => [1, true],
+    'integer zero' => [0, false],
+    'CA bundle' => ['/etc/ssl/ca.pem', '/etc/ssl/ca.pem'],
+]);
+
+it('takes a blank verify_ssl as not set', function (mixed $value) {
+    $provider = new ReveSmsProvider(['apikey' => 'k', 'secretkey' => 's', 'client_id' => 'c', 'verify_ssl' => $value]);
+
+    expect(getClientConfig($provider)['verify'])->toBeTrue();
+})->with(['', '  ', null]);

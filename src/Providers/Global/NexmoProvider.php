@@ -80,8 +80,8 @@ class NexmoProvider extends BaseProvider
 
         return new \GuzzleHttp\Client([
             'handler' => $stack,
-            'timeout' => $this->config['timeout'] ?? 30,
-            'connect_timeout' => $this->config['connect_timeout'] ?? 10,
+            'timeout' => $this->timeoutSetting('timeout', 30),
+            'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
         ]);
     }
 
