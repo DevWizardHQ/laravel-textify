@@ -88,7 +88,7 @@ final class CircuitBreaker
             $limiter = new RateLimiter($cache);
             $failures = $this->key($provider, 'failures');
 
-            if ($openUntil === null && ! $opensAtOnce && $limiter->hit($failures, $this->cooldown) < $this->threshold) {
+            if ($openUntil === null && ! $opensAtOnce && $limiter->increment($failures, $this->cooldown) < $this->threshold) {
                 return;
             }
 

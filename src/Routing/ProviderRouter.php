@@ -290,7 +290,7 @@ final class ProviderRouter
     {
         try {
             $limiter = new RateLimiter(Cache::store($this->config->cacheStore));
-            $hits = $limiter->hit('textify:routing:rr:'.md5(implode(',', $lead)), 86400);
+            $hits = $limiter->increment('textify:routing:rr:'.md5(implode(',', $lead)), 86400);
 
             if ($hits < 1) {
                 throw new \RuntimeException('The cache store refused the write.');
