@@ -72,11 +72,11 @@ final readonly class RoutingConfig
             strategy: self::strategy($routing['strategy'] ?? null, $problems),
             weights: self::weights($routing['weights'] ?? null, $active, $problems),
             strictVia: self::boolean($routing['strict_via'] ?? null, false, 'routing.strict_via', $problems),
-            maxSeconds: self::maxSeconds($routing['max_seconds'] ?? null, $problems),
+            maxSeconds: self::number($routing['max_seconds'] ?? null, 55, 55, 86400, 'routing.max_seconds', $problems),
             cacheStore: self::cacheStore($routing['cache_store'] ?? null, $problems),
             breakerEnabled: self::boolean($breaker['enabled'] ?? null, true, 'routing.circuit_breaker.enabled', $problems),
-            breakerThreshold: self::atLeastOne($breaker['threshold'] ?? null, 3, 'routing.circuit_breaker.threshold', $problems),
-            breakerCooldown: self::atLeastOne($breaker['cooldown'] ?? null, 60, 'routing.circuit_breaker.cooldown', $problems),
+            breakerThreshold: self::number($breaker['threshold'] ?? null, 3, 1, 1000, 'routing.circuit_breaker.threshold', $problems),
+            breakerCooldown: self::number($breaker['cooldown'] ?? null, 60, 1, 86400, 'routing.circuit_breaker.cooldown', $problems),
             fallbackOnTimeout: self::boolean($config['fallback_on_timeout'] ?? null, false, 'fallback_on_timeout', $problems),
             fallbackOnServerError: self::boolean($config['fallback_on_server_error'] ?? null, true, 'fallback_on_server_error', $problems),
             senders: self::senders($config['senders'] ?? null, $registered, $problems),
@@ -187,13 +187,23 @@ final readonly class RoutingConfig
         $weights = [];
 
         foreach ($pairs as [$name, $weight, $entry]) {
-            if (! (is_int($weight) || (is_string($weight) && ctype_digit($weight))) || (int) $weight < 1) {
+            $huge = is_numeric($weight) && $weight > 1000;
+
+            if (! $huge && (! (is_int($weight) || (is_string($weight) && ctype_digit($weight))) || (int) $weight < 1)) {
                 $problems[] = 'routing.weights has the bad entry '.self::show($entry)."; {$format}.";
             } elseif (! in_array($name, $active, true)) {
                 $problems[] = 'routing.weights names '.self::show($name).', which is not in default; only these can be weighted: '
                     .implode(', ', $active).'.';
             } else {
-                $weights[$name] = (int) $weight;
+                if ($huge) {
+                    $problems[] = 'routing.weights has the entry '.self::show($entry).'; allowed: 1 to 1000. Using 1000.';
+                }
+
+                if (isset($weights[$name])) {
+                    $problems[] = 'routing.weights names '.self::show($name).' more than once; the last weight is used.';
+                }
+
+                $weights[$name] = $huge ? 1000 : (int) $weight;
             }
         }
 
@@ -202,7 +212,7 @@ final readonly class RoutingConfig
 
     private static function boolean(mixed $value, bool $default, string $setting, array &$problems): bool
     {
-        if ($value === null || $value === '') {
+        if ($value === null || (is_string($value) && trim($value) === '')) {
             return $default;
         }
 
@@ -215,33 +225,24 @@ final readonly class RoutingConfig
         return $boolean ?? $default;
     }
 
-    private static function maxSeconds(mixed $value, array &$problems): int
-    {
-        if ($value === null || $value === '') {
-            return 55;
-        }
-
-        if (is_numeric($value) && $value >= 1) {
-            return (int) $value;
-        }
-
-        $problems[] = 'routing.max_seconds is '.self::show($value).'; it must be a number of 1 or more. Using 55.';
-
-        return 55;
-    }
-
-    private static function atLeastOne(mixed $value, int $default, string $setting, array &$problems): int
+    private static function number(mixed $value, int $default, int $tooLow, int $max, string $setting, array &$problems): int
     {
         if ($value === null || $value === '') {
             return $default;
         }
 
-        if (is_numeric($value) && $value >= 1) {
+        $numeric = is_numeric($value) && ! (is_float($value) && is_nan($value));
+
+        if ($numeric && $value >= 1 && $value <= $max) {
             return (int) $value;
         }
 
-        $used = is_numeric($value) ? 1 : $default;
-        $problems[] = "{$setting} is ".self::show($value)."; it must be a number of 1 or more. Using {$used}.";
+        $used = match (true) {
+            ! $numeric => $default,
+            $value < 1 => $tooLow,
+            default => $max,
+        };
+        $problems[] = "{$setting} is ".self::show($value)."; allowed: a number from 1 to {$max}. Using {$used}.";
 
         return $used;
     }
@@ -262,13 +263,14 @@ final readonly class RoutingConfig
         $senders = [];
 
         foreach (self::section($value, 'senders', $problems) as $sender => $entries) {
+            $senders[$sender] = [];
+
             if (! is_array($entries)) {
-                $problems[] = "senders.{$sender} is ".self::show($entries).'; it must be an array of provider => name. It is ignored.';
+                $problems[] = "senders.{$sender} is ".self::show($entries).'; it must be an array of provider => name. '
+                    .'Until fixed, each provider uses its own default sender, or is skipped, as missing_sender says.';
 
                 continue;
             }
-
-            $senders[$sender] = [];
 
             foreach ($entries as $provider => $name) {
                 if (! in_array((string) $provider, $registered, true)) {
@@ -278,9 +280,9 @@ final readonly class RoutingConfig
                     continue;
                 }
 
-                $name = is_string($name) || is_int($name) || is_float($name) ? trim((string) $name) : '';
+                $name = SenderResolver::clean($name);
 
-                if ($name !== '') {
+                if ($name !== null) {
                     $senders[$sender][$provider] = $name;
                 }
             }

@@ -21,4 +21,7 @@ it('resolves the masking name per provider', function (string|array|null $from, 
     'per-call array, no entry' => [['mimsms' => 'ACME'], 'revesms', null, true],
     'per-call array, number' => [['mimsms' => 8809612345678], 'mimsms', '8809612345678', false],
     'per-call array, bad entry' => [['mimsms' => ['ACME']], 'mimsms', null, true],
+    'per-call array, boolean' => [['mimsms' => true], 'mimsms', null, true],
+    'per-call array, blank' => [['mimsms' => '  '], 'mimsms', null, true],
+    'per-call array, padded' => [['mimsms' => ' ACME '], 'mimsms', 'ACME', false],
 ]);

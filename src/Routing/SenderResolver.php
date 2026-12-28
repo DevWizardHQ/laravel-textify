@@ -12,13 +12,23 @@ final readonly class SenderResolver
     /** Null means: use the provider's own default. */
     public function nameFor(string|array|null $from, string $provider): ?string
     {
-        if (is_string($from)) {
-            $name = array_key_exists($from, $this->senders) ? ($this->senders[$from][$provider] ?? null) : $from;
-        } else {
-            $name = $from[$provider] ?? null;
+        if (! is_string($from)) {
+            return self::clean($from[$provider] ?? null);
         }
 
-        return is_scalar($name) && (string) $name !== '' ? (string) $name : null;
+        if (array_key_exists($from, $this->senders)) {
+            return self::clean($this->senders[$from][$provider] ?? null);
+        }
+
+        return $from === '' ? null : $from;
+    }
+
+    /** The trimmed name, or null when the value cannot be one. */
+    public static function clean(mixed $name): ?string
+    {
+        $name = is_string($name) || is_int($name) || is_float($name) ? trim((string) $name) : '';
+
+        return $name === '' ? null : $name;
     }
 
     /** True when the caller asked for a per-provider name and this provider has none. */

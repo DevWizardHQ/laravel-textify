@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 use DevWizard\Textify\Routing\RoutingConfig;
 use DevWizard\Textify\Routing\RoutingStrategy;
+use DevWizard\Textify\Routing\SenderResolver;
 
 function routingConfigFrom(array $config): RoutingConfig
 {
@@ -175,4 +176,80 @@ it('knows which providers never leave the machine', function () {
 
     expect($config->isLocal('log'))->toBeTrue()->and($config->isLocal('array'))->toBeTrue()
         ->and($config->isLocal('sandbox'))->toBeTrue()->and($config->isLocal('mimsms'))->toBeFalse();
+});
+
+function routingConfigStrictly(array $config): RoutingConfig
+{
+    set_error_handler(fn (int $level, string $message) => throw new ErrorException($message, 0, $level));
+
+    try {
+        return routingConfigFrom($config);
+    } finally {
+        restore_error_handler();
+    }
+}
+
+it('keeps a sender name whose entry is not an array, so it is never sent as typed', function () {
+    $config = routingConfigFrom(['senders' => ['acme' => 'ACME']]);
+    $resolver = new SenderResolver($config->senders);
+
+    expect($config->senders)->toBe(['acme' => []])
+        ->and($resolver->nameFor('acme', 'mimsms'))->toBeNull()
+        ->and($resolver->isMissing('acme', 'mimsms'))->toBeTrue()
+        ->and($config->problems)->toHaveCount(1)
+        ->and($config->problems[0])->toContain('senders.acme', 'ACME', 'missing_sender')
+        ->not->toContain('ignored');
+});
+
+it('caps a huge number at the upper bound', function (string $setting, string $property, int $max, mixed $value) {
+    $overrides = [];
+    data_set($overrides, $setting, $value);
+
+    $config = routingConfigStrictly($overrides);
+
+    expect($config->{$property})->toBe($max)->and($config->problems)->toHaveCount(1)
+        ->and($config->problems[0])->toContain($setting, var_export($value, true), "1 to {$max}");
+})->with([
+    'max_seconds' => ['routing.max_seconds', 'maxSeconds', 86400],
+    'threshold' => ['routing.circuit_breaker.threshold', 'breakerThreshold', 1000],
+    'cooldown' => ['routing.circuit_breaker.cooldown', 'breakerCooldown', 86400],
+])->with(['INF' => [INF], 'float' => [1e30], 'exponent' => ['1e30'], 'digits' => ['99999999999999999999']]);
+
+it('caps a huge weight', function (mixed $weights) {
+    $config = routingConfigStrictly(['default' => 'mimsms', 'routing' => ['weights' => $weights]]);
+
+    expect($config->weights)->toBe(['mimsms' => 1000])->and($config->problems)->toHaveCount(1)
+        ->and($config->problems[0])->toContain('routing.weights', 'mimsms', '1 to 1000');
+})->with([
+    'INF' => [['mimsms' => INF]],
+    'float' => [['mimsms' => 1e30]],
+    'exponent' => ['mimsms:1e30'],
+    'digits' => ['mimsms:99999999999999999999'],
+    'just over' => [['mimsms' => 1001]],
+]);
+
+it('treats NAN as not a number', function () {
+    $config = routingConfigStrictly(['routing' => ['max_seconds' => NAN, 'circuit_breaker' => ['threshold' => NAN, 'cooldown' => NAN]]]);
+
+    expect($config->maxSeconds)->toBe(55)->and($config->breakerThreshold)->toBe(3)
+        ->and($config->breakerCooldown)->toBe(60)->and($config->problems)->toHaveCount(3);
+});
+
+it('treats a blank boolean like an unset one', function (string $blank) {
+    $config = routingConfigFrom([
+        'fallback_on_timeout' => $blank,
+        'fallback_on_server_error' => $blank,
+        'routing' => ['strict_via' => $blank, 'circuit_breaker' => ['enabled' => $blank]],
+    ]);
+
+    expect($config->fallbackOnTimeout)->toBeFalse()->and($config->fallbackOnServerError)->toBeTrue()
+        ->and($config->strictVia)->toBeFalse()->and($config->breakerEnabled)->toBeTrue()
+        ->and($config->problems)->toBe([]);
+})->with(['empty' => [''], 'spaces' => ['   ']]);
+
+it('reports a weight listed twice and keeps the last', function () {
+    $config = routingConfigFrom(['default' => 'mimsms', 'routing' => ['weights' => 'mimsms:5,mimsms:6']]);
+
+    expect($config->weights)->toBe(['mimsms' => 6])->and($config->problems)->toHaveCount(1)
+        ->and($config->problems[0])->toContain('mimsms', 'more than once');
 });
