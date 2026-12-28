@@ -1,0 +1,18 @@
+<?php
+
+declare(strict_types=1);
+
+namespace DevWizard\Textify\Support;
+
+use Illuminate\Support\Facades\Log;
+
+final class SafeLog
+{
+    public static function write(string $level, string $message, array $context = []): void
+    {
+        try {
+            Log::log($level, $message, $context);
+        } catch (\Throwable) {
+        }
+    }
+}

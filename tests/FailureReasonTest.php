@@ -19,6 +19,10 @@ use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Support\Facades\Event;
+use Illuminate\Support\Facades\Log;
+use Monolog\Handler\AbstractProcessingHandler;
+use Monolog\Level;
+use Monolog\LogRecord;
 
 function reveProviderReplying(Response|Throwable $reply, array $config = [], string $class = ReveSmsProvider::class): ReveSmsProvider
 {
@@ -244,3 +248,32 @@ it('returns success when the tracker fails after the gateway accepted the SMS', 
 
     expect($response->isSuccessful())->toBeTrue()->and($response->getMessageId())->toBe('m1');
 });
+
+function failingErrorLog(): void
+{
+    Log::getLogger()->pushHandler(new class(Level::Error) extends AbstractProcessingHandler
+    {
+        protected function write(LogRecord $record): void
+        {
+            throw new RuntimeException('log channel down');
+        }
+    });
+}
+
+it('keeps the send result when the log channel throws', function (Closure $reply, ?string $listenTo, bool $successful, ?string $code) {
+    failingErrorLog();
+
+    if ($listenTo !== null) {
+        Event::listen($listenTo, fn () => throw new RuntimeException('listener down'));
+    }
+
+    $response = reveProviderReplying($reply())->send(new TextifyMessage('01712345678', 'Hello'));
+
+    expect($response->isSuccessful())->toBe($successful)
+        ->and($response->getErrorCode())->toBe($code)
+        ->and($response->getFailureReason())->toBe($code);
+})->with([
+    'timeout' => [fn () => new ConnectException('cURL error 28: Operation timed out after 30001 milliseconds', new Request('POST', 'http://sms.test')), null, false, 'TIMEOUT'],
+    'accepted SMS, TextifySent listener throws' => [fn () => new Response(200, [], '{"Status":"0","Message_ID":"m1"}'), TextifySent::class, true, null],
+    'timeout, TextifyFailed listener throws' => [fn () => new ConnectException('cURL error 28: Operation timed out after 30001 milliseconds', new Request('POST', 'http://sms.test')), TextifyFailed::class, false, 'TIMEOUT'],
+]);

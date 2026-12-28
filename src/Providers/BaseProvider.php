@@ -14,6 +14,7 @@ use DevWizard\Textify\Events\TextifySent;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Factories\ActivityTrackerFactory;
 use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\Client;
 use Illuminate\Support\Facades\Log;
 
@@ -206,7 +207,7 @@ abstract class BaseProvider implements TextifyProviderInterface
             return $response;
         } catch (\Throwable $e) {
             if ($response !== null) {
-                Log::error('Textify failed after the provider replied', [
+                SafeLog::write('error', 'Textify failed after the provider replied', [
                     'provider' => $this->getName(),
                     'provider_message_id' => $response->getMessageId(),
                     'error' => $e->getMessage(),
@@ -225,7 +226,7 @@ abstract class BaseProvider implements TextifyProviderInterface
             $this->reportSafely(fn () => $this->activityTracker->trackFailed($message, $response, $this->getName()));
 
             // Log exception for debugging
-            Log::error('Textify sending failed with exception', [
+            SafeLog::write('error', 'Textify sending failed with exception', [
                 'provider' => $this->getName(),
                 'to' => $message->to,
                 'error' => $e->getMessage(),
@@ -243,7 +244,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         try {
             $report();
         } catch (\Throwable $e) {
-            Log::error('Textify could not report a failed SMS', [
+            SafeLog::write('error', 'Textify could not report a failed SMS', [
                 'provider' => $this->getName(),
                 'error' => $e->getMessage(),
             ]);
