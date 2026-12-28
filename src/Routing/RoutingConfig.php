@@ -43,15 +43,6 @@ final readonly class RoutingConfig
         $routing = self::section($config['routing'] ?? null, 'routing', $problems);
         $breaker = self::section($routing['circuit_breaker'] ?? null, 'routing.circuit_breaker', $problems);
 
-        $listed = self::listed($config['default'] ?? null, 'default', $problems);
-        $active = self::known($listed, $registered, 'default', $problems);
-        $reserve = self::known(self::listed($config['fallback'] ?? null, 'fallback', $problems), $registered, 'fallback', $problems);
-        $reserve = array_values(array_diff($reserve, $active));
-
-        if ($active === [] && $reserve === []) {
-            $active = $listed;
-        }
-
         $drivers = [];
 
         foreach (self::section($config['providers'] ?? null, 'providers', $problems) as $name => $provider) {
@@ -64,6 +55,21 @@ final readonly class RoutingConfig
             }
 
             self::checkErrorCodes($provider['error_codes'] ?? null, "providers.{$name}.error_codes", $problems);
+        }
+
+        $real = fn (string $name): bool => ! self::localDriver($drivers, $name);
+        $listed = self::listed($config['default'] ?? null, 'default', $problems);
+        $active = self::known($listed, $registered, 'default', $problems);
+        $reserve = self::known(self::listed($config['fallback'] ?? null, 'fallback', $problems), $registered, 'fallback', $problems);
+
+        if (count($active) < count($listed) && array_filter($active, $real) === []) {
+            $active = [];
+        }
+
+        $reserve = array_values(array_diff($reserve, $active));
+
+        if ($active === [] && $reserve === []) {
+            $active = array_values(array_filter($listed, $real)) ?: $listed;
         }
 
         return new self(
@@ -105,7 +111,12 @@ final readonly class RoutingConfig
     /** True when the provider's configured driver (or its name) is log or array. */
     public function isLocal(string $provider): bool
     {
-        return in_array($this->drivers[$provider] ?? $provider, ['log', 'array'], true);
+        return self::localDriver($this->drivers, $provider);
+    }
+
+    private static function localDriver(array $drivers, string $provider): bool
+    {
+        return in_array($drivers[$provider] ?? $provider, ['log', 'array'], true);
     }
 
     private static function show(mixed $value): string
