@@ -210,7 +210,7 @@ it('keeps the gateway rejection when a failure listener throws', function () {
         ->send(new TextifyMessage('01712345678', 'Hello'));
 
     expect($response->getErrorCode())->toBe('1')
-        ->and($response->getFailureReason())->toBeNull()
+        ->and($response->getFailureReason())->toBe('PROVIDER_ERROR')
         ->and($calls)->toBe(1);
 });
 

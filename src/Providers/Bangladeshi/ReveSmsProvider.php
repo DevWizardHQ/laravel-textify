@@ -41,6 +41,7 @@ class ReveSmsProvider extends BaseProvider
     protected function errorReasons(): array
     {
         return [
+            '1' => FailureReason::ProviderError,
             '108' => FailureReason::AuthenticationFailed,
             '109' => FailureReason::AuthenticationFailed,
             '-42' => FailureReason::AuthenticationFailed,

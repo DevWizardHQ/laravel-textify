@@ -53,6 +53,7 @@ function bdCodeRows(): array
             'AUTHENTICATION_FAILED' => ['108', '109', '-42', '-1', '-59'],
             'SERVER_ERROR' => ['101'],
             'INVALID_MESSAGE_CONTENT' => ['114'],
+            'PROVIDER_ERROR' => ['1'],
         ]],
         [[BulkSmsBdProvider::class], '%s error', [
             'SENDER_REJECTED' => ['1002', '1012', '1013', '1014', '1015', '1016', '1017'],
@@ -119,7 +120,7 @@ it('leaves an unknown native code without a reason', function (string $class, st
 
     expect($response->getErrorCode())->toBe($code)->and($response->getFailureReason())->toBeNull();
 })->with([
-    'reve' => [ReveSmsProvider::class, '{"Status":"1"}', '1'],
+    'reve' => [ReveSmsProvider::class, '{"Status":"777"}', '777'],
     'mimsms' => [MimSmsProvider::class, '{"statusCode":"999"}', '999'],
 ]);
 
@@ -191,7 +192,7 @@ it('does not take an error reply for a success', function (string $class, string
     'dhorola unlisted code' => [DhorolaSmsProvider::class, '{"response":[{"status":999}]}', '999', null],
     'alpha integer message' => [AlphaSmsProvider::class, '{"error":405,"msg":5}', '405', 'AUTHENTICATION_FAILED'],
     'alpha unlisted code' => [AlphaSmsProvider::class, '{"error":499,"msg":"x"}', '499', null],
-    'reve array description' => [ReveSmsProvider::class, '{"Status":"1","StatusDescription":["x"]}', '1', null],
+    'reve array description' => [ReveSmsProvider::class, '{"Status":"1","StatusDescription":["x"]}', '1', 'PROVIDER_ERROR'],
     'mimsms integer result' => [MimSmsProvider::class, '{"statusCode":"999","responseResult":5}', '999', null],
     'esms array message' => [EsmsProvider::class, '{"status":"error","message":["x"],"error_code":["y"]}', 'unknown', 'PROVIDER_ERROR'],
     'bulksmsbd array error' => [BulkSmsBdProvider::class, '{"error":["x"],"status_code":1001}', '1001', null],
