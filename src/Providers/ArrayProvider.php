@@ -49,7 +49,7 @@ class ArrayProvider extends BaseProvider
             'message' => $message->message,
             'metadata' => $message->metadata,
             'status' => 'sent',
-            'sent_at' => date('Y-m-d\TH:i:s\Z'),
+            'sent_at' => gmdate('Y-m-d\TH:i:s\Z'),
         ];
 
         static::$messages[] = $messageData;

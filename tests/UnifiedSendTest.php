@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Facades\Textify;
 use DevWizard\Textify\Providers\ArrayProvider;
+use Illuminate\Support\Facades\Queue;
 
 beforeEach(function () {
     ArrayProvider::clearMessages();
@@ -223,4 +225,59 @@ it('can handle prepared contact list scenario', function () {
 
     $messages = ArrayProvider::getMessages();
     expect($messages)->toHaveCount(4); // 2 messages × 2 customers = 4 total
+});
+
+it('sends nothing when one item of a bulk send is bad', function (string $method, array $contacts, ?string $message) {
+    Queue::fake();
+    $pending = Textify::via('array')->to($contacts);
+
+    if ($message !== null) {
+        $pending = $pending->message($message);
+    }
+
+    expect(fn () => $pending->{$method}())->toThrow(TextifyException::class, 'item 2');
+    expect(ArrayProvider::getMessages())->toBeEmpty();
+    Queue::assertNothingPushed();
+})->with(['send', 'queue'])->with([
+    'null number' => [['01712345678', null], 'x'],
+    'array number' => [['01712345678', ['01812345678']], 'x'],
+    'no message key' => [[['to' => '01712345678', 'message' => 'a'], ['to' => '01812345678']], null],
+    'no number key' => [[['to' => '01712345678', 'message' => 'a'], ['message' => 'b']], null],
+    'item is not an array' => [[['to' => '01712345678', 'message' => 'a'], '01812345678'], null],
+    'bad sender' => [[['to' => '01712345678', 'message' => 'a'], ['to' => '01812345678', 'message' => 'b', 'from' => new stdClass]], null],
+    'bad metadata' => [[['to' => '01712345678', 'message' => 'a'], ['to' => '01812345678', 'message' => 'b', 'metadata' => 'x']], null],
+]);
+
+it('casts integers in a bulk send', function () {
+    Textify::via('array')->send(['01712345678', 1812345678], 'x');
+    Textify::via('array')->send([['to' => 1912345678, 'message' => 42, 'from' => 8801]]);
+
+    expect(array_column(ArrayProvider::getMessages(), 'to'))->toBe(['01712345678', '1812345678', '1912345678'])
+        ->and(ArrayProvider::getMessages()[2])->toMatchArray(['message' => '42', 'from' => '8801']);
+});
+
+it('refuses a single message array that is not in a list', function (string $method, ?string $message) {
+    Queue::fake();
+    $pending = Textify::via('array')->to(['to' => '01712345678', 'message' => 'hello']);
+
+    if ($message !== null) {
+        $pending = $pending->message($message);
+    }
+
+    expect(fn () => $pending->{$method}())->toThrow(TextifyException::class, 'list of messages');
+    expect(ArrayProvider::getMessages())->toBeEmpty();
+    Queue::assertNothingPushed();
+})->with(['send', 'queue'])->with([null, 'x']);
+
+it('stamps array messages in UTC', function () {
+    $zone = date_default_timezone_get();
+    date_default_timezone_set('Asia/Dhaka');
+
+    try {
+        Textify::via('array')->send('01712345678', 'x');
+    } finally {
+        date_default_timezone_set($zone);
+    }
+
+    expect(abs(strtotime(ArrayProvider::getMessages()[0]['sent_at']) - time()))->toBeLessThan(60);
 });

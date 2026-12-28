@@ -98,7 +98,7 @@ class EsmsProvider extends BaseProvider
             $body = json_decode($response->getBody()->getContents(), true);
 
             if ($response->getStatusCode() === 200 && isset($body['status']) && $body['status'] === 'success') {
-                return $body['data']['status'] ?? 'unknown';
+                return $this->replyString($body['data']['status'] ?? null) ?? 'unknown';
             }
 
             return 'unknown';
@@ -134,8 +134,7 @@ class EsmsProvider extends BaseProvider
             return $phoneNumber; // Already in correct format
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
             return '0'.$phoneNumber;
         }
 

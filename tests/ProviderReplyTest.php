@@ -262,3 +262,57 @@ it('asks REVE for the balance on balance_uri', function () {
 
     expect((string) $mock->getLastRequest()->getUri())->toBe('http://balance.test:8080/sms/smsConfiguration/smsClientBalance.jsp?client=c');
 });
+
+it('adds the leading zero to a ten digit number', function (string $class, string $expected) {
+    $provider = new $class(bdConfig());
+
+    expect($provider->formatPhoneNumber('1712345678'))->toBe($expected)
+        ->and($provider->validatePhoneNumber('1712345678'))->toBeTrue();
+})->with([
+    [AlphaSmsProvider::class, '01712345678'],
+    [MimSmsProvider::class, '8801712345678'],
+    [EsmsProvider::class, '01712345678'],
+    [ReveSmsProvider::class, '01712345678'],
+    [SasBulkSmsProvider::class, '8801712345678'],
+]);
+
+it('does not call a failed status lookup a failed SMS', function (string $class, string $status, string $expected) {
+    $provider = bdProvider($class, [], new Response(200, [], $status));
+
+    expect($provider->getDeliveryStatus('1'))->toBe($expected);
+})->with([ReveSmsProvider::class, SasBulkSmsProvider::class])->with([
+    ['{"Status":"108"}', 'unknown'],
+    ['{"Status":"109"}', 'unknown'],
+    ['{"Status":101}', 'unknown'],
+    ['{"Status":"-42"}', 'unknown'],
+    ['{"Status":["x"]}', 'unknown'],
+    ['{"Status":"1"}', 'failed'],
+    ['{"Status":0}', 'delivered'],
+]);
+
+it('reads a delivery status of any scalar type', function (string $class, string $body, string $expected) {
+    expect(bdProvider($class, [], new Response(200, [], $body))->getDeliveryStatus('1'))->toBe($expected);
+})->with([
+    'esms integer' => [EsmsProvider::class, '{"status":"success","data":{"status":1}}', '1'],
+    'esms array' => [EsmsProvider::class, '{"status":"success","data":{"status":["x"]}}', 'unknown'],
+    'alpha integer request' => [AlphaSmsProvider::class, '{"error":0,"data":{"request_status":1}}', '1'],
+    'alpha integer recipient' => [AlphaSmsProvider::class, '{"error":0,"data":{"recipients":[{"status":2}]}}', '2'],
+    'alpha array' => [AlphaSmsProvider::class, '{"error":0,"data":{"request_status":["x"]}}', 'unknown'],
+    'alpha text' => [AlphaSmsProvider::class, '{"error":0,"data":{"request_status":"Complete"}}', 'complete'],
+]);
+
+it('uses the default sender when the configured one is blank', function (string $class, string $field, string $default, string $sender) {
+    $mock = new MockHandler([new Response(200, [], '{}')]);
+    $provider = new $class([...bdConfig(), 'sender_id' => $sender]);
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => HandlerStack::create($mock)]));
+
+    $provider->send(new TextifyMessage('01712345678', 'Hi'));
+    parse_str((string) $mock->getLastRequest()->getBody(), $form);
+    $body = json_decode((string) $mock->getLastRequest()->getBody(), true) ?? $form;
+
+    expect($body[$field])->toBe($default);
+})->with([
+    [ReveSmsProvider::class, 'callerID', 'REVESMS'],
+    [SasBulkSmsProvider::class, 'callerID', '0'],
+    [MimSmsProvider::class, 'SenderName', 'MiMSMS'],
+])->with(['', '  ']);

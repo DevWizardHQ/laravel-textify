@@ -99,15 +99,9 @@ class AlphaSmsProvider extends BaseProvider
             $body = json_decode($response->getBody()->getContents(), true);
 
             if ($response->getStatusCode() === 200 && isset($body['error']) && (int) $body['error'] === 0) {
-                // Return overall request status
-                if (isset($body['data']['request_status'])) {
-                    return strtolower($body['data']['request_status']);
-                }
+                $status = $body['data']['request_status'] ?? $body['data']['recipients'][0]['status'] ?? null;
 
-                // If recipients data exists, return first recipient status
-                if (isset($body['data']['recipients'][0]['status'])) {
-                    return strtolower($body['data']['recipients'][0]['status']);
-                }
+                return strtolower($this->replyString($status) ?? 'unknown');
             }
 
             return 'unknown';
@@ -136,7 +130,7 @@ class AlphaSmsProvider extends BaseProvider
     public function validatePhoneNumber(string $phoneNumber): bool
     {
         // Bangladesh mobile number validation - Alpha SMS accepts both formats
-        $phoneNumber = preg_replace('/[^\d]/', '', $phoneNumber);
+        $phoneNumber = $this->formatPhoneNumber($phoneNumber);
 
         // Check for 01XXXXXXXXX format (11 digits)
         if (preg_match('/^01[3-9]\d{8}$/', $phoneNumber)) {
@@ -165,8 +159,7 @@ class AlphaSmsProvider extends BaseProvider
             return $phoneNumber; // Keep local format
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
             return '0'.$phoneNumber;
         }
 

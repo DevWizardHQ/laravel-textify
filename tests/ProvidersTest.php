@@ -290,9 +290,14 @@ it('validates phone numbers correctly for different providers', function () {
         expect($provider->validatePhoneNumber('+8801712345678'))->toBeTrue();
 
         // Invalid formats
-        expect($provider->validatePhoneNumber('1712345678'))->toBeFalse();
         expect($provider->validatePhoneNumber('0171234567'))->toBeFalse();
         expect($provider->validatePhoneNumber('+1234567890'))->toBeFalse();
+    }
+
+    foreach ($localFormatProviders as $provider) {
+        $addsZero = ! $provider instanceof BulkSmsBdProvider && ! $provider instanceof DhorolaSmsProvider;
+
+        expect($provider->validatePhoneNumber('1712345678'))->toBe($addsZero);
     }
 
     // Test MiMSMS provider which validates international format (8801XXXXXXXXX)
@@ -301,8 +306,10 @@ it('validates phone numbers correctly for different providers', function () {
     expect($mimSmsProvider->validatePhoneNumber('8801712345678'))->toBeTrue();
     expect($mimSmsProvider->validatePhoneNumber('+8801712345678'))->toBeTrue();
 
+    expect($mimSmsProvider->validatePhoneNumber('1712345678'))->toBeTrue();
+
     // Invalid formats for MiMSMS
-    expect($mimSmsProvider->validatePhoneNumber('1712345678'))->toBeFalse();
+    expect($mimSmsProvider->validatePhoneNumber('17123456789'))->toBeFalse();
     expect($mimSmsProvider->validatePhoneNumber('invalid'))->toBeFalse();
 
     $globalProviders = [];

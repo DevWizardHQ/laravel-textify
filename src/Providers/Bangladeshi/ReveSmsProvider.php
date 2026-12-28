@@ -56,7 +56,7 @@ class ReveSmsProvider extends BaseProvider
         $params = [
             'apikey' => $this->config['apikey'],
             'secretkey' => $this->config['secretkey'],
-            'callerID' => $message->getFrom() ?? $this->config['sender_id'] ?? $this->defaultCallerId,
+            'callerID' => $message->getFrom() ?? (filled($this->config['sender_id'] ?? null) ? $this->config['sender_id'] : $this->defaultCallerId),
             'toUser' => $this->formatPhoneNumber($message->getTo()),
             'messageContent' => $message->getMessage(),
         ];
@@ -138,14 +138,10 @@ class ReveSmsProvider extends BaseProvider
                     '2' => 'pending',
                     '4' => 'sent',
                     '1' => 'failed',
-                    '109' => 'failed',
-                    '108' => 'failed',
                     '114' => 'failed',
-                    '101' => 'failed',
-                    '-42' => 'failed',
                 ];
 
-                return $statusMap[$body['Status']] ?? 'unknown';
+                return $statusMap[$this->replyString($body['Status'])] ?? 'unknown';
             }
 
             return 'unknown';
@@ -196,8 +192,7 @@ class ReveSmsProvider extends BaseProvider
             return $phoneNumber; // Already in correct format
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
             return '0'.$phoneNumber;
         }
 

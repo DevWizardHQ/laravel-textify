@@ -38,7 +38,7 @@ class MimSmsProvider extends BaseProvider
             'UserName' => $this->config['username'],
             'Apikey' => $this->config['apikey'],
             'MobileNumber' => $this->formatPhoneNumber($message->getTo()),
-            'SenderName' => $message->getFrom() ?? $this->config['sender_id'] ?? 'MiMSMS',
+            'SenderName' => $message->getFrom() ?? (filled($this->config['sender_id'] ?? null) ? $this->config['sender_id'] : 'MiMSMS'),
             'TransactionType' => $this->config['transaction_type'] ?? 'T', // T=Transactional, P=Promotional, D=Dynamic
             'Message' => $message->getMessage(),
         ];
@@ -145,9 +145,8 @@ class MimSmsProvider extends BaseProvider
             return '880'.substr($phoneNumber, 1); // Convert 01XXXXXXXXX to 8801XXXXXXXXX (remove the 0, add 880)
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
-            return '880'.$phoneNumber; // Convert 1XXXXXXXXX to 8801XXXXXXXXX
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
+            return '880'.$phoneNumber;
         }
 
         return $phoneNumber;

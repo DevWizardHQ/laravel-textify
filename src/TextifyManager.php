@@ -129,6 +129,10 @@ class TextifyManager implements TextifyManagerInterface
             throw new TextifyException('No contacts specified. Use to() method or provide contacts in send().');
         }
 
+        if (is_array($contacts)) {
+            $contacts = $this->checkedContacts($contacts);
+        }
+
         if ($messageText === null && ! $this->isStructuredArray($contacts)) {
             throw new TextifyException('No message specified. Use message() method or provide message in send().');
         }
@@ -231,6 +235,50 @@ class TextifyManager implements TextifyManagerInterface
         return is_array($firstElement) && isset($firstElement['to']) && isset($firstElement['message']);
     }
 
+    private function checkedContacts(array $contacts): array
+    {
+        if (array_key_exists('to', $contacts)) {
+            throw new TextifyException("Wrap a single message in a list of messages: [['to' => ..., 'message' => ...]].");
+        }
+
+        $structured = $this->isStructuredArray($contacts);
+        $position = 0;
+
+        foreach ($contacts as $key => $item) {
+            $position++;
+            $contacts[$key] = ($structured ? $this->checkedMessage($item) : $this->text($item))
+                ?? throw new TextifyException("Nothing was sent: item {$position} of the list is not valid.");
+        }
+
+        return $contacts;
+    }
+
+    private function checkedMessage(mixed $item): ?array
+    {
+        if (! is_array($item)) {
+            return null;
+        }
+
+        $to = $this->text($item['to'] ?? null);
+        $message = $this->text($item['message'] ?? null);
+        $from = is_int($item['from'] ?? null) ? (string) $item['from'] : ($item['from'] ?? null);
+
+        if ($to === null || $message === null || ! is_array($item['metadata'] ?? [])) {
+            return null;
+        }
+
+        if ($from !== null && ! is_string($from) && ! is_array($from)) {
+            return null;
+        }
+
+        return ['to' => $to, 'message' => $message, 'from' => $from] + $item;
+    }
+
+    private function text(mixed $value): ?string
+    {
+        return is_string($value) || is_int($value) ? (string) $value : null;
+    }
+
     /**
      * Send structured array of messages
      */
@@ -307,13 +355,17 @@ class TextifyManager implements TextifyManagerInterface
             throw new TextifyException('No contacts prepared for queue. Use to() method first.');
         }
 
-        if ($this->preparedMessage === null && ! $this->isStructuredArray($this->preparedContacts)) {
+        $contacts = is_array($this->preparedContacts)
+            ? $this->checkedContacts($this->preparedContacts)
+            : $this->preparedContacts;
+
+        if ($this->preparedMessage === null && ! $this->isStructuredArray($contacts)) {
             throw new TextifyException('No message prepared for queue. Use message() method first.');
         }
 
-        if (is_string($this->preparedContacts)) {
+        if (is_string($contacts)) {
             return $this->dispatchQueuedMessage(
-                $this->preparedContacts,
+                $contacts,
                 $this->preparedMessage,
                 $this->preparedFrom,
                 [],
@@ -324,8 +376,8 @@ class TextifyManager implements TextifyManagerInterface
 
         $jobs = [];
 
-        if ($this->isStructuredArray($this->preparedContacts)) {
-            foreach ($this->preparedContacts as $messageData) {
+        if ($this->isStructuredArray($contacts)) {
+            foreach ($contacts as $messageData) {
                 $jobs[] = $this->dispatchQueuedMessage(
                     $messageData['to'],
                     $messageData['message'],
@@ -336,7 +388,7 @@ class TextifyManager implements TextifyManagerInterface
                 );
             }
         } else {
-            foreach ($this->preparedContacts as $phoneNumber) {
+            foreach ($contacts as $phoneNumber) {
                 $jobs[] = $this->dispatchQueuedMessage(
                     $phoneNumber,
                     $this->preparedMessage,
