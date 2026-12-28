@@ -402,6 +402,19 @@ it('asks REVE for the balance on balance_uri', function () {
     expect((string) $mock->getLastRequest()->getUri())->toBe('http://balance.test:8080/sms/smsConfiguration/smsClientBalance.jsp?client=c');
 });
 
+it('asks REVE for the balance over https by default', function (array $config) {
+    $mock = new MockHandler([new Response(200, [], '1')]);
+    $provider = new ReveSmsProvider([...bdConfig(), ...$config]);
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => HandlerStack::create($mock)]));
+
+    $provider->getBalance();
+
+    expect((string) $mock->getLastRequest()->getUri())->toBe('https://smpp.revesms.com/sms/smsConfiguration/smsClientBalance.jsp?client=c');
+})->with([
+    'no balance_uri' => [[]],
+    'package config' => fn () => ['balance_uri' => (require __DIR__.'/../config/textify.php')['providers']['revesms']['balance_uri']],
+]);
+
 it('adds the leading zero to a ten digit number', function (string $class, string $expected) {
     $provider = new $class(bdConfig());
 

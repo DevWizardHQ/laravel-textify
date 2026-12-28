@@ -43,7 +43,7 @@ it('verifies TLS by default in the published config', function () {
 });
 
 it('uses https by default', function (string $class, string $name, string $uri) {
-    $provider = new $class(['api_key' => 'k', 'apikey' => 'k', 'secretkey' => 's', 'sender_id' => 'S']);
+    $provider = new $class(['api_key' => 'k', 'apikey' => 'k', 'secretkey' => 's', 'client_id' => 'c', 'sender_id' => 'S']);
     $config = require __DIR__.'/../config/textify.php';
 
     expect(getClientConfig($provider)['base_uri'])->toBe($uri)
@@ -51,6 +51,7 @@ it('uses https by default', function (string $class, string $name, string $uri) 
 })->with([
     [BulkSmsBdProvider::class, 'bulksmsbd', 'https://bulksmsbd.net'],
     [SasBulkSmsProvider::class, 'sasbulksms', 'https://sms.sasbulksms.com:3050'],
+    [ReveSmsProvider::class, 'revesms', 'https://smpp.revesms.com:7790'],
 ]);
 
 it('honors an explicit REVE SSL verification setting', function (bool $verify) {

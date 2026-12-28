@@ -12,7 +12,7 @@ Every v1 release (v1.0.0 to v1.11.0) has some of these problems. v2 fixes them, 
     **If you used one of them: change the API key, and delete old logs and activity error messages that hold it.**
 -   **Certificate checks were off by default** for BulkSMSBD (all v1), Dhorola, MimSMS, eSMS and Alpha SMS (v1.1.2 to
     v1.11.0), REVE (v1.1.2 to v1.8.0) and SAS (v1.8.0 to v1.11.0).
--   **Plain `http` by default:** BulkSMSBD (all v1), SAS (v1.8.0 to v1.11.0) and REVE (from v1.4.0, also in v2).
+-   **Plain `http` by default:** BulkSMSBD (all v1), SAS (v1.8.0 to v1.11.0) and REVE (from v1.4.0).
 
 A published config keeps its own values, so also read sections 1, 5 and 6.
 
@@ -37,6 +37,8 @@ The changes below are ordered by how likely they are to affect your app.
 -   Remove `verify_ssl => env(..., false)` defaults (use `true`).
 -   Change `http://bulksmsbd.net` to `https://bulksmsbd.net`, and `http://sms.sasbulksms.com:3040` to
     `https://sms.sasbulksms.com:3050`.
+-   For REVE, change `http://apismpp.revesms.com` to `https://smpp.revesms.com:7790` in `base_uri` and to
+    `https://smpp.revesms.com` in `balance_uri`.
 -   Change `'log_channel' => env('TEXTIFY_LOG_CHANNEL', 'stack')` to `env('TEXTIFY_LOG_CHANNEL')`, or logs go to `stack`.
 -   Add `timeout` and `connect_timeout` to the `twilio` entry, or `TWILIO_TIMEOUT` and `TWILIO_CONNECT_TIMEOUT` do nothing.
 -   Copy the new `routing`, `senders` and `missing_sender` sections if you want to edit them.
@@ -95,15 +97,15 @@ A throttled Vonage SMS fails at once and is not resent. Its failure reason is `R
 **Do:** fix the certificate or the server's CA bundle. `*_VERIFY_SSL=false` turns the check off and is not safe.
 Vonage always verifies.
 
-## 6. BulkSMSBD uses POST, and `https` is the default for BulkSMSBD and SAS
+## 6. BulkSMSBD uses POST, and `https` is the default for BulkSMSBD, SAS and REVE
 
 **Who:** you use these providers.
 **What:** BulkSMSBD send and balance requests are POST with form fields, so the key, number and text are no longer in the
 URL. POST is kept across 301 and 302 redirects. A text reply with a negative word is no longer read as success. SAS uses
-port 3050.
+port 3050. REVE uses `https://smpp.revesms.com:7790`, and `https://smpp.revesms.com` for the balance: the old balance
+address answered 404 on 2026-12-28.
 **Do:** if you set a `base_uri` proxy for BulkSMSBD, let it accept POST. Without your own base URL, check that your server
-can reach the `https` address and port. An `http` value in `.env` or in a published config stays `http`. REVE's default
-address is still plain `http`, see [REVE SMS](https://github.com/DevWizardHQ/laravel-textify/blob/main/README.md#reve-sms).
+can reach the `https` address and port. An `http` value in `.env` or in a published config stays `http`.
 
 ## 7. Notification routing
 

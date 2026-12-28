@@ -203,16 +203,17 @@ unclear ones included.
 ### REVE SMS
 
 Required: `REVESMS_APIKEY`, `REVESMS_SECRETKEY`, `REVESMS_CLIENT_ID`. Optional: `REVESMS_SENDER_ID`,
-`REVESMS_BASE_URI` (`http://apismpp.revesms.com`), `REVESMS_BALANCE_URI` (`http://apismpp.revesms.com`).
+`REVESMS_BASE_URI` (`https://smpp.revesms.com:7790`), `REVESMS_BALANCE_URI` (`https://smpp.revesms.com`).
 
 The client ID is required, also if you never check the balance. Without a sender ID, `REVESMS` is used as the sender
 name. `REVESMS_VERIFY_SSL` covers send, delivery status and balance requests.
 
+Sending and delivery status use port 7790, so check that your server can reach it. The balance API is on the normal
+`https` port. Without credentials, all three answered on 2026-12-28 with a valid certificate.
+
 > [!WARNING]
-> The default address is plain `http`. Your API key, secret key, phone numbers and message texts travel unencrypted.
-> On 2026-12-28 the send API at `https://smpp.revesms.com:7790` answered with a valid certificate; the balance API was
-> not checked there. Set it in `REVESMS_BASE_URI` and test with `php artisan textify:test --driver=revesms`. Then set it in
-> `REVESMS_BALANCE_URI` and call `Textify::getBalance('revesms')`. Or ask REVE for an `https` address.
+> The older address `http://apismpp.revesms.com` sends your API key, secret key, phone numbers and message texts
+> unencrypted. Replace it if it is in your `.env` or published config.
 
 ### SAS Bulk SMS
 

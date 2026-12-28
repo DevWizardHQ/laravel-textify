@@ -24,7 +24,7 @@ class ReveSmsProvider extends BaseProvider
     {
         return [
             ...parent::getClientConfig(),
-            'base_uri' => $this->config['base_uri'] ?? 'http://apismpp.revesms.com',
+            'base_uri' => $this->config['base_uri'] ?? 'https://smpp.revesms.com:7790',
         ];
     }
 
@@ -154,7 +154,7 @@ class ReveSmsProvider extends BaseProvider
     public function getBalance(): float
     {
         $uri = UriResolver::resolve(
-            Utils::uriFor(($this->config['balance_uri'] ?? null) ?: 'http://apismpp.revesms.com'),
+            Utils::uriFor(($this->config['balance_uri'] ?? null) ?: 'https://smpp.revesms.com'),
             Utils::uriFor('/sms/smsConfiguration/smsClientBalance.jsp')
         );
 
