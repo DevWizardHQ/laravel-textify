@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace DevWizard\Textify\Routing;
 
 use Closure;
+use DevWizard\Textify\Support\CacheTransaction;
 use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Contracts\Cache\Repository;
@@ -52,13 +53,19 @@ final class CircuitBreaker
             }
 
             return ! $this->coolingDown($openUntil)
-                && $cache->add($this->key($provider, 'probe'), 1, self::PROBE_SECONDS);
+                && (CacheTransaction::holdsWrites($cache)
+                    ? ! $cache->has($this->key($provider, 'probe'))
+                    : $cache->add($this->key($provider, 'probe'), 1, self::PROBE_SECONDS));
         });
     }
 
     public function recordSuccess(string $provider): void
     {
         $this->guard($provider, null, function (Repository $cache) use ($provider): void {
+            if (CacheTransaction::holdsWrites($cache)) {
+                return;
+            }
+
             $wasOpened = $cache->get($this->key($provider, 'open_until')) !== null;
 
             (new RateLimiter($cache))->clear($this->key($provider, 'failures'));
@@ -74,6 +81,10 @@ final class CircuitBreaker
     public function recordFailure(string $provider, ?FailureReason $reason): void
     {
         $this->guard($provider, null, function (Repository $cache) use ($provider, $reason): void {
+            if (CacheTransaction::holdsWrites($cache)) {
+                return;
+            }
+
             $openUntil = $cache->get($this->key($provider, 'open_until'));
             $opensAtOnce = $reason?->opensBreakerAtOnce() ?? false;
 
@@ -92,13 +103,11 @@ final class CircuitBreaker
                 return;
             }
 
-            $stored = $cache->put(
-                $this->key($provider, 'open_until'),
-                now()->getTimestamp() + $this->cooldown,
-                $this->cooldown + self::OPEN_UNTIL_GRACE_SECONDS,
-            );
+            $until = now()->getTimestamp() + $this->cooldown;
+            $stored = $cache->put($this->key($provider, 'open_until'), $until, $this->cooldown + self::OPEN_UNTIL_GRACE_SECONDS);
 
-            if (! $stored) {
+            // MySQL reports an unchanged row as not written.
+            if (! $stored && (int) $cache->get($this->key($provider, 'open_until')) !== $until) {
                 throw new \RuntimeException('The cache store refused the write.');
             }
 

@@ -9,6 +9,7 @@ use DevWizard\Textify\Contracts\TextifyProviderInterface;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
+use DevWizard\Textify\Support\CacheTransaction;
 use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Cache\RateLimiter;
 use Illuminate\Support\Facades\Cache;
@@ -289,7 +290,13 @@ final class ProviderRouter
     private function turn(array $lead, int $count): int
     {
         try {
-            $limiter = new RateLimiter(Cache::store($this->config->cacheStore));
+            $cache = Cache::store($this->config->cacheStore);
+
+            if (CacheTransaction::holdsWrites($cache)) {
+                return ($this->random)($count) - 1;
+            }
+
+            $limiter = new RateLimiter($cache);
             $hits = $limiter->increment('textify:routing:rr:'.md5(implode(',', $lead)), 86400);
 
             if ($hits < 1) {
