@@ -60,6 +60,7 @@ class TextifyServiceProvider extends PackageServiceProvider
 
         $this->app->alias('textify', Textify::class);
         $this->app->alias('textify.manager', TextifyManagerInterface::class);
+        $this->app->alias('textify.manager', TextifyManager::class);
     }
 
     public function packageBooted(): void
@@ -103,20 +104,24 @@ class TextifyServiceProvider extends PackageServiceProvider
 
     protected function createProvider(array $config): mixed
     {
+        if (isset($config['class'])) {
+            return $this->createCustomProvider($config);
+        }
+
         $driver = $config['driver'] ?? null;
 
         return match ($driver) {
-            'dhorola' => $config['class'] ?? new DhorolaSmsProvider($config),
-            'bulksmsbd' => $config['class'] ?? new BulkSmsBdProvider($config),
-            'mimsms' => $config['class'] ?? new MimSmsProvider($config),
-            'esms' => $config['class'] ?? new EsmsProvider($config),
-            'revesms' => $config['class'] ?? new ReveSmsProvider($config),
-            'sasbulksms' => $config['class'] ?? new SasBulkSmsProvider($config),
-            'alphasms' => $config['class'] ?? new AlphaSmsProvider($config),
+            'dhorola' => new DhorolaSmsProvider($config),
+            'bulksmsbd' => new BulkSmsBdProvider($config),
+            'mimsms' => new MimSmsProvider($config),
+            'esms' => new EsmsProvider($config),
+            'revesms' => new ReveSmsProvider($config),
+            'sasbulksms' => new SasBulkSmsProvider($config),
+            'alphasms' => new AlphaSmsProvider($config),
             'twilio' => $this->createTwilioProvider($config),
             'nexmo' => $this->createNexmoProvider($config),
-            'log' => $config['class'] ?? new LogProvider($config),
-            'array' => $config['class'] ?? new ArrayProvider($config),
+            'log' => new LogProvider($config),
+            'array' => new ArrayProvider($config),
             default => $this->createCustomProvider($config),
         };
     }
@@ -164,12 +169,7 @@ class TextifyServiceProvider extends PackageServiceProvider
      */
     private function createNexmoProvider(array $config): NexmoProvider|NexmoPlaceholderProvider
     {
-        if (isset($config['class'])) {
-            return $config['class'];
-        }
-
         if (! class_exists('Vonage\Client')) {
-            // Return placeholder provider that shows helpful error message
             return new NexmoPlaceholderProvider($config);
         }
 
@@ -181,12 +181,7 @@ class TextifyServiceProvider extends PackageServiceProvider
      */
     private function createTwilioProvider(array $config): TwilioProvider|TwilioPlaceholderProvider
     {
-        if (isset($config['class'])) {
-            return $config['class'];
-        }
-
         if (! class_exists('Twilio\Rest\Client')) {
-            // Return placeholder provider that shows helpful error message
             return new TwilioPlaceholderProvider($config);
         }
 

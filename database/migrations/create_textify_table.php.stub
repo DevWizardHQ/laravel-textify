@@ -8,6 +8,10 @@ return new class extends Migration
 {
     public function up(): void
     {
+        if (Schema::hasTable('textify_activities')) {
+            return;
+        }
+
         Schema::create('textify_activities', function (Blueprint $table) {
             $table->id();
             $table->string('message_id')->nullable()->index();
