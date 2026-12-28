@@ -306,3 +306,31 @@ it('answers with the install hint when the placeholder is alone', function (stri
     expect($response->getFailureReason())->toBe('PROVIDER_UNAVAILABLE')
         ->and($response->getErrorMessage())->toContain($hint);
 })->with('placeholders');
+
+function globalVonageReply(string ...$statuses): Response
+{
+    return new Response(200, ['Content-Type' => 'application/json'], json_encode([
+        'message-count' => (string) count($statuses),
+        'messages' => array_map(fn (string $status) => [
+            'status' => $status, 'message-id' => 'm1', 'to' => '8801712345678', 'error-text' => 'Throughput Rate Exceeded',
+            'remaining-balance' => '1', 'message-price' => '0.1', 'network' => '47001',
+        ], $statuses),
+    ]));
+}
+
+it('fails a throttled Vonage SMS without sending it again', function (array $statuses, string $reason) {
+    [$response] = globalMockedSend(NexmoProvider::class, globalVonageReply(...$statuses));
+
+    expect($response->isFailed())->toBeTrue()
+        ->and($response->getFailureReason())->toBe($reason)
+        ->and($response->getErrorMessage())->toContain('Throughput Rate Exceeded');
+})->with([
+    'the whole message' => [['1'], 'RATE_LIMIT_EXCEEDED'],
+    'a later part' => [['0', '1'], 'UNCONFIRMED'],
+])->skip(! class_exists(Client::class), 'vonage/client not installed');
+
+it('leaves other Vonage errors to the SDK', function () {
+    [$response] = globalMockedSend(NexmoProvider::class, globalVonageReply('9', '1'));
+
+    expect($response->getFailureReason())->toBe('INSUFFICIENT_BALANCE');
+})->skip(! class_exists(Client::class), 'vonage/client not installed');

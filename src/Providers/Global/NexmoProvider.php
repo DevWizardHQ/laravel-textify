@@ -75,7 +75,7 @@ class NexmoProvider extends BaseProvider
         $stack->push(fn (callable $handler) => fn (RequestInterface $request, array $options) => $handler($request, $options)->then(
             fn (ResponseInterface $response) => $response->getStatusCode() >= 400
                 ? throw \GuzzleHttp\Exception\RequestException::create($request, $response)
-                : $response
+                : $this->refuseThrottled($response)
         ));
 
         return new \GuzzleHttp\Client([
@@ -83,6 +83,30 @@ class NexmoProvider extends BaseProvider
             'timeout' => $this->timeoutSetting('timeout', 30),
             'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
         ]);
+    }
+
+    // SMS\Client::send() resends a throttled SMS without limit, so the reply must not reach the SDK.
+    private function refuseThrottled(ResponseInterface $response): ResponseInterface
+    {
+        $reply = json_decode((string) $response->getBody(), true);
+        $response->getBody()->rewind();
+
+        foreach (is_array($reply) && is_array($reply['messages'] ?? null) ? $reply['messages'] : [] as $part) {
+            $status = (string) ($part['status'] ?? '0');
+
+            if ($status === '1') {
+                $exception = new RequestException((string) ($part['error-text'] ?? 'Throttled'), 1);
+                $exception->setEntity($reply);
+
+                throw $exception;
+            }
+
+            if ($status !== '0') {
+                break;
+            }
+        }
+
+        return $response;
     }
 
     protected function failureReasonFor(\Throwable $exception): FailureReason
@@ -102,6 +126,7 @@ class NexmoProvider extends BaseProvider
 
             if (($current instanceof RequestException || $current instanceof Request) && $current->getCode() !== 0) {
                 return match ((int) $current->getCode()) {
+                    1 => FailureReason::RateLimitExceeded,
                     4 => FailureReason::AuthenticationFailed,
                     9 => FailureReason::InsufficientBalance,
                     15 => FailureReason::SenderRejected,
