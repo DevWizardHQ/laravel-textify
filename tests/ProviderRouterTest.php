@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
-use DevWizard\Textify\Providers\Global\NexmoPlaceholderProvider;
 use DevWizard\Textify\Routing\CircuitBreaker;
 use DevWizard\Textify\Routing\FailureReason;
 use DevWizard\Textify\Routing\ProviderRouter;
@@ -410,18 +409,15 @@ it('never touches the breaker for a single provider', function () {
     Log::shouldNotHaveReceived('log');
 });
 
-it('passes over a provider whose number check throws', function (Closure $broken) {
+it('passes over a provider whose number check throws', function () {
     $providers = routerFakes();
-    $providers['a'] = $broken();
+    $providers['a'] = new FakeProvider('a', accepts: fn () => throw new RuntimeException('no sdk'));
 
     $response = router(['default' => 'a', 'fallback' => 'b'], $providers)->send('01700000000', 'hi', null);
 
     expect($response->getProvider())->toBe('b')
         ->and($response->getAttempts()[0])->toBe(['provider' => 'a', 'error_code' => 'PROVIDER_ERROR', 'failure_reason' => 'PROVIDER_UNAVAILABLE']);
-})->with([
-    'fake' => fn () => fn () => new FakeProvider('a', accepts: fn () => throw new RuntimeException('no sdk')),
-    'vonage placeholder' => fn () => fn () => new NexmoPlaceholderProvider,
-]);
+});
 
 it('keeps a response subclass from breaking a send', function (bool $success) {
     $reply = new class($success) extends TextifyResponse

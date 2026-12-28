@@ -71,15 +71,11 @@ class NexmoPlaceholderProvider extends BaseProvider
 
     public function validatePhoneNumber(string $phoneNumber): bool
     {
-        throw new TextifyException(
-            'Vonage client not found. Please install it using: composer require vonage/client'
-        );
+        return true;
     }
 
     public function formatPhoneNumber(string $phoneNumber): string
     {
-        throw new TextifyException(
-            'Vonage client not found. Please install it using: composer require vonage/client'
-        );
+        return $phoneNumber;
     }
 }

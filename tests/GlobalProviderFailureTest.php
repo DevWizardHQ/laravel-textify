@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
-use DevWizard\Textify\Exceptions\TextifyException;
+use DevWizard\Textify\Facades\Textify;
+use DevWizard\Textify\Jobs\SendTextifyJob;
+use DevWizard\Textify\Providers\Bangladeshi\MimSmsProvider;
 use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\Providers\Global\NexmoPlaceholderProvider;
 use DevWizard\Textify\Providers\Global\NexmoProvider;
 use DevWizard\Textify\Providers\Global\TwilioPlaceholderProvider;
 use DevWizard\Textify\Providers\Global\TwilioProvider;
 use DevWizard\Textify\Routing\FailureReason;
+use GuzzleHttp\Client as HttpClient;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Support\Facades\Queue;
 use Twilio\Exceptions\RestException;
 use Vonage\Client;
 
@@ -99,7 +104,7 @@ it('leaves TLS verification on for Vonage', function () {
     $provider = new NexmoProvider(['api_key' => 'k', 'api_secret' => 's', 'from' => 'x', 'verify_ssl' => false]);
     $vonage = (new ReflectionProperty(NexmoProvider::class, 'vonageClient'))->getValue($provider);
     $http = (new ReflectionProperty(Client::class, 'client'))->getValue($vonage);
-    $config = (new ReflectionProperty(GuzzleHttp\Client::class, 'config'))->getValue($http);
+    $config = (new ReflectionProperty(HttpClient::class, 'config'))->getValue($http);
 
     expect($config['verify'])->not->toBeFalse();
 })->skip(! class_exists(Client::class), 'vonage/client not installed');
@@ -187,16 +192,8 @@ it('accepts numbers written with separators', function (string $provider, string
     ->with(['+1 (415) 555-2671', '+880 1712-345678', '+880.1712.345678']);
 
 it('still needs a leading plus', function (string $provider, string $number) {
-    $instance = globalBare($provider);
-
-    try {
-        $valid = $instance->validatePhoneNumber($number);
-    } catch (TextifyException) {
-        $valid = false;
-    }
-
-    expect($valid)->toBeFalse();
-})->with([TwilioProvider::class, NexmoProvider::class, TwilioPlaceholderProvider::class])
+    expect(globalBare($provider)->validatePhoneNumber($number))->toBeFalse();
+})->with([TwilioProvider::class, NexmoProvider::class])
     ->with(['01712345678', '880 1712-345678', '+0 171', '+880x1712345678']);
 
 it('gives the install hint for any number without the Twilio SDK', function (string $number) {
@@ -255,3 +252,57 @@ it('adds up the price of every Vonage part', function () {
 
     expect($response->getCost())->toBe(0.09);
 })->skip(! class_exists(Client::class), 'vonage/client not installed');
+
+function globalMissingSdkChain(string $placeholder): MockHandler
+{
+    $mock = new MockHandler([
+        new Response(200, [], '{"statusCode":"200","status":"Success"}'),
+        new Response(200, [], '{"statusCode":"200","status":"Success"}'),
+    ]);
+    $primary = new MimSmsProvider(['username' => 'u', 'apikey' => 'k']);
+    (new ReflectionProperty($primary, 'client'))->setValue($primary, new HttpClient(['handler' => HandlerStack::create($mock)]));
+
+    app('textify.manager')->extend('primary', $primary);
+    app('textify.manager')->extend('spare', new $placeholder);
+    config()->set('textify.default', 'primary');
+    config()->set('textify.fallback', 'spare');
+
+    return $mock;
+}
+
+dataset('placeholders', [
+    'twilio' => [TwilioPlaceholderProvider::class, 'composer require twilio/sdk'],
+    'nexmo' => [NexmoPlaceholderProvider::class, 'composer require vonage/client'],
+]);
+
+it('finishes a bulk send when the spare SDK is missing', function (string $placeholder, string $hint) {
+    $mock = globalMissingSdkChain($placeholder);
+
+    $responses = Textify::send(['01712345678', '0171', '01812345678'], 'Hi');
+
+    expect($responses)->toHaveCount(3)
+        ->and($mock->count())->toBe(0)
+        ->and([$responses[0]->isSuccessful(), $responses[2]->isSuccessful()])->toBe([true, true])
+        ->and($responses[1]->getFailureReason())->toBe('PROVIDER_UNAVAILABLE')
+        ->and($responses[1]->getErrorMessage())->toContain($hint);
+})->with('placeholders');
+
+it('fails a queued bad number cleanly when the spare SDK is missing', function (string $placeholder) {
+    Queue::fake();
+    globalMissingSdkChain($placeholder);
+    Textify::to('0171')->message('Hi')->queue();
+    $job = Queue::pushed(SendTextifyJob::class)->last()->withFakeQueueInteractions();
+
+    $job->handle();
+
+    $job->assertFailed();
+})->with('placeholders');
+
+it('answers with the install hint when the placeholder is alone', function (string $placeholder, string $hint) {
+    app('textify.manager')->extend('spare', new $placeholder);
+
+    $response = Textify::via('spare')->fallback([])->send('0171', 'Hi');
+
+    expect($response->getFailureReason())->toBe('PROVIDER_UNAVAILABLE')
+        ->and($response->getErrorMessage())->toContain($hint);
+})->with('placeholders');
