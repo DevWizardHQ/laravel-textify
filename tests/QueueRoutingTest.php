@@ -332,7 +332,7 @@ it('keeps a reserve that is not registered on the manager', function (array $con
 })->with([
     'unregistered' => [['default' => 'b', 'fallback' => 'c, d'], ['c', 'd']],
     'local dropped' => [['default' => 'b', 'fallback' => ['log', 'c', 'array']], ['c']],
-    'local active' => [['default' => 'log', 'fallback' => 'array'], ['array']],
+    'local active' => [['default' => 'log', 'fallback' => 'array'], []],
     'wrong type' => [['default' => 'b', 'fallback' => 5], []],
 ]);
 
@@ -360,6 +360,18 @@ it('names the last provider tried by a balanced job', function () {
 
     Textify::to('01711111111')->message('Hi')->queue();
     queuedJob()->failed(new TextifyException('failed', 0, null, 'b'));
+
+    Event::assertDispatched(TextifyJobFailed::class, fn (TextifyJobFailed $event): bool => $event->getProvider() === 'b');
+});
+
+it('names the provider whose own exception failed the job', function () {
+    config()->set('textify.default', 'a');
+    config()->set('textify.fallback', 'b');
+    Event::fake();
+    queueFakes(['a' => [queueDown()], 'b' => [$thrown = new TypeError('bad reply')]]);
+
+    Textify::to('01711111111')->message('Hi')->queue();
+    runQueued()->assertFailed()->failed($thrown);
 
     Event::assertDispatched(TextifyJobFailed::class, fn (TextifyJobFailed $event): bool => $event->getProvider() === 'b');
 });

@@ -159,8 +159,10 @@ class SendTextifyJob implements ShouldQueue
     {
         $provider = $this->provider;
 
-        if (($this->balanced || str_contains($provider, ',')) && $exception instanceof TextifyException) {
-            $provider = $exception->getProvider() ?: $provider;
+        if ($this->balanced || str_contains($provider, ',')) {
+            $thrower = ProviderRouter::failureFor($exception)?->getProvider()
+                ?? ($exception instanceof TextifyException ? $exception->getProvider() : null);
+            $provider = $thrower ?: $provider;
         }
 
         // Log the failure

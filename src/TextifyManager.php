@@ -368,8 +368,7 @@ class TextifyManager implements TextifyManagerInterface
             }
 
             if (! $this->liveConfig && $names !== []) {
-                $localActive = $config->active !== [] && array_filter($config->active, $real) === [];
-                $fallbacks ??= $localActive ? $reserve : array_values(array_filter($reserve, $real));
+                $fallbacks ??= array_values(array_filter($reserve, $real));
             }
         }
 
