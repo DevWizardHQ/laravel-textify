@@ -10,7 +10,8 @@ return [
     |
     | This option controls the default SMS "provider" that will be used on
     | requests. You may set this to any of the providers defined in the
-    | "providers" array below.
+    | "providers" array below. Several providers ("mimsms,revesms" or an
+    | array) share the traffic.
     |
     | Supported: "log", "array", "dhorola", "bulksmsbd", "mimsms", "esms",
     | "revesms", "sasbulksms", "alphasms", "twilio", "nexmo",
@@ -25,7 +26,8 @@ return [
     |--------------------------------------------------------------------------
     |
     | This option controls the fallback SMS "provider" that will be used when
-    | the primary provider fails. Set to null to disable fallback.
+    | the primary provider fails. Set to null to disable fallback. Takes the
+    | same forms as "default".
     |
     */
 
@@ -33,6 +35,53 @@ return [
 
     // A timed-out request may already have been sent; falling back could deliver the SMS twice.
     'fallback_on_timeout' => (bool) env('TEXTIFY_FALLBACK_ON_TIMEOUT', false),
+
+    'fallback_on_server_error' => (bool) env('TEXTIFY_FALLBACK_ON_SERVER_ERROR', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Routing
+    |--------------------------------------------------------------------------
+    |
+    | - strategy: round_robin | weighted | failover
+    | - weights: "mimsms:50,revesms:30" or ['mimsms' => 50, 'revesms' => 30]
+    | - strict_via: true makes via('x') use only x
+    | - max_seconds: time limit for trying providers for one message
+    | - cache_store: null uses the app default
+    | - circuit_breaker: after "threshold" failures a provider is tried last
+    |   for "cooldown" seconds
+    |
+    */
+
+    'routing' => [
+        'strategy' => env('TEXTIFY_STRATEGY', 'round_robin'),
+        'weights' => env('TEXTIFY_WEIGHTS'),
+        'strict_via' => (bool) env('TEXTIFY_STRICT_VIA', false),
+        'max_seconds' => (int) env('TEXTIFY_ROUTING_MAX_SECONDS', 55),
+        'cache_store' => env('TEXTIFY_CACHE_STORE'),
+        'circuit_breaker' => [
+            'enabled' => (bool) env('TEXTIFY_CIRCUIT_BREAKER', true),
+            'threshold' => (int) env('TEXTIFY_CIRCUIT_BREAKER_THRESHOLD', 3),
+            'cooldown' => (int) env('TEXTIFY_CIRCUIT_BREAKER_COOLDOWN', 60),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sender (Masking) Names
+    |--------------------------------------------------------------------------
+    |
+    | A sender name listed here is translated per provider when passed to
+    | from(). "missing_sender" decides what happens when a provider has no
+    | entry: "default" uses the provider's own sender, "skip" tries the next.
+    |
+    */
+
+    'senders' => [
+        // 'acme' => ['mimsms' => 'ACME', 'bulksmsbd' => '8809612345678', 'revesms' => 'ACME BD'],
+    ],
+
+    'missing_sender' => env('TEXTIFY_MISSING_SENDER', 'default'),
 
     /*
     |--------------------------------------------------------------------------
