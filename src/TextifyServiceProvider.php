@@ -24,6 +24,7 @@ use DevWizard\Textify\Providers\Global\NexmoProvider;
 use DevWizard\Textify\Providers\Global\TwilioPlaceholderProvider;
 use DevWizard\Textify\Providers\Global\TwilioProvider;
 use DevWizard\Textify\Providers\LogProvider;
+use DevWizard\Textify\Providers\TextifyProvider;
 use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Notifications\ChannelManager;
 use Illuminate\Support\Facades\Notification;
@@ -71,23 +72,57 @@ class TextifyServiceProvider extends PackageServiceProvider
 
     protected function registerProviderFactories(): void
     {
-        $manager = $this->app['textify.manager'];
-        $config = $this->app['config']->get('textify.providers', []);
+        $this->app['textify.manager']->buildFromConfig(function (string $name, mixed $providerConfig): TextifyProviderInterface {
+            try {
+                return $this->named($this->createProvider($providerConfig), $name, $providerConfig);
+            } catch (\Throwable $e) {
+                throw new \RuntimeException(
+                    "Failed to create SMS provider '{$name}': ".SafeLog::redact($e->getMessage()).'. Please check your configuration.',
+                    0,
+                    $e
+                );
+            }
+        });
+    }
 
-        // Register all providers without validation - validation happens when provider is used
-        foreach ($config as $name => $providerConfig) {
-            $manager->extend($name, function () use ($providerConfig, $name) {
-                try {
-                    return $this->createProvider($providerConfig);
-                } catch (\Throwable $e) {
-                    throw new \RuntimeException(
-                        "Failed to create SMS provider '{$name}': ".SafeLog::redact($e->getMessage()).'. Please check your configuration.',
-                        0,
-                        $e
-                    );
-                }
-            });
+    private function named(TextifyProviderInterface $provider, string $name, array $config): TextifyProviderInterface
+    {
+        $class = (new \ReflectionMethod($provider, 'getName'))->getDeclaringClass();
+
+        if (! str_starts_with($class->getName(), __NAMESPACE__.'\\Providers\\')
+            || $class->getName() === TextifyProvider::class
+            || $provider->getName() === $name) {
+            return $provider;
         }
+
+        // These two return a literal from getName(), so only a subclass can rename them.
+        $provider = match ($provider::class) {
+            DhorolaSmsProvider::class => new class($config) extends DhorolaSmsProvider
+            {
+                public string $name = '';
+
+                public function getName(): string
+                {
+                    return $this->name ?: parent::getName();
+                }
+            },
+            BulkSmsBdProvider::class => new class($config) extends BulkSmsBdProvider
+            {
+                public string $name = '';
+
+                public function getName(): string
+                {
+                    return $this->name ?: parent::getName();
+                }
+            },
+            default => $provider,
+        };
+
+        if (property_exists($provider, 'name')) {
+            (new \ReflectionProperty($provider, 'name'))->setValue($provider, $name);
+        }
+
+        return $provider;
     }
 
     /**

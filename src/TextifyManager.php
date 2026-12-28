@@ -41,6 +41,11 @@ class TextifyManager implements TextifyManagerInterface
      */
     protected array $providers = [];
 
+    private ?\Closure $configFactory = null;
+
+    /** @var array<string, array{mixed, TextifyProviderInterface}> */
+    private array $built = [];
+
     /** @var ?list<string> */
     protected ?array $viaProviders = null;
 
@@ -79,7 +84,7 @@ class TextifyManager implements TextifyManagerInterface
 
     public function routingConfig(): RoutingConfig
     {
-        return RoutingConfig::fromArray($this->config(), array_keys($this->providers));
+        return RoutingConfig::fromArray($this->config(), $this->getProviders());
     }
 
     public function router(): ProviderRouter
@@ -114,6 +119,36 @@ class TextifyManager implements TextifyManagerInterface
         $this->providers[$name] = $provider;
 
         return $this;
+    }
+
+    /**
+     * @internal
+     *
+     * @param  \Closure(string, mixed): TextifyProviderInterface  $factory
+     */
+    public function buildFromConfig(\Closure $factory): void
+    {
+        $this->configFactory = $factory;
+        $this->providers = array_diff_key($this->providers, $this->configuredProviders());
+    }
+
+    /** @return array<mixed> */
+    private function configuredProviders(): array
+    {
+        $providers = $this->configFactory === null ? [] : ($this->config()['providers'] ?? null);
+
+        return is_array($providers) ? $providers : [];
+    }
+
+    private function fromConfig(string $name): TextifyProviderInterface
+    {
+        $entry = $this->configuredProviders()[$name];
+
+        if (! isset($this->built[$name]) || $this->built[$name][0] !== $entry) {
+            $this->built[$name] = [$entry, ($this->configFactory)($name, $entry)];
+        }
+
+        return $this->built[$name][1];
     }
 
     /**
@@ -470,7 +505,9 @@ class TextifyManager implements TextifyManagerInterface
         }
 
         if (! isset($this->providers[$name])) {
-            throw TextifyException::providerNotFound($name);
+            return array_key_exists($name, $this->configuredProviders())
+                ? $this->fromConfig($name)
+                : throw TextifyException::providerNotFound($name);
         }
 
         $provider = $this->providers[$name];
@@ -524,7 +561,9 @@ class TextifyManager implements TextifyManagerInterface
      */
     public function getProviders(): array
     {
-        return array_keys($this->providers);
+        $names = [...array_keys($this->providers), ...array_keys($this->configuredProviders())];
+
+        return array_values(array_unique(array_map(strval(...), $names)));
     }
 
     /**
@@ -532,7 +571,7 @@ class TextifyManager implements TextifyManagerInterface
      */
     public function hasProvider(string $name): bool
     {
-        return isset($this->providers[$name]);
+        return isset($this->providers[$name]) || array_key_exists($name, $this->configuredProviders());
     }
 
     /**

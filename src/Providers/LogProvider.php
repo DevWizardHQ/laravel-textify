@@ -10,12 +10,14 @@ use Illuminate\Support\Facades\Log;
 
 class LogProvider extends BaseProvider
 {
+    protected string $name = 'log';
+
     /**
      * {@inheritdoc}
      */
     public function getName(): string
     {
-        return 'log';
+        return $this->name;
     }
 
     /**
