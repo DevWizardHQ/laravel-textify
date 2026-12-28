@@ -7,6 +7,7 @@ namespace DevWizard\Textify\Channels;
 use DevWizard\Textify\Contracts\TextifyManagerInterface;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
+use DevWizard\Textify\Routing\RoutingConfig;
 use Illuminate\Notifications\Notification;
 
 /**
@@ -75,7 +76,7 @@ class TextifyChannel
         // Send the SMS
         $textifyInstance = $this->textify;
 
-        if ($driver) {
+        if (RoutingConfig::names($driver) !== []) {
             $textifyInstance = $textifyInstance->via($driver);
         } elseif (app()->environment('testing')) {
             // For testing, ensure we use the array driver if no driver is specified
@@ -86,7 +87,13 @@ class TextifyChannel
             $textifyInstance = $textifyInstance->from($from);
         }
 
-        return $textifyInstance->send($phoneNumber, $message);
+        $metadata = $this->getMetadata($textifyData);
+
+        if ($metadata === []) {
+            return $textifyInstance->send($phoneNumber, $message);
+        }
+
+        return $textifyInstance->send([['to' => $phoneNumber, 'message' => $message, 'metadata' => $metadata]])[0];
     }
 
     /**
@@ -100,7 +107,7 @@ class TextifyChannel
         if (method_exists($notifiable, 'routeNotificationForTextify')) {
             $phoneNumber = $notifiable->routeNotificationForTextify($notification);
             if (! empty($phoneNumber)) {
-                return $phoneNumber;
+                return $this->stringify($phoneNumber);
             }
         }
 
@@ -108,7 +115,7 @@ class TextifyChannel
         if (method_exists($notifiable, 'getTextifyPhoneNumber')) {
             $phoneNumber = $notifiable->getTextifyPhoneNumber();
             if (! empty($phoneNumber)) {
-                return $phoneNumber;
+                return $this->stringify($phoneNumber);
             }
         }
 
@@ -117,11 +124,16 @@ class TextifyChannel
 
         foreach ($phoneAttributes as $attribute) {
             if (isset($notifiable->{$attribute}) && ! empty($notifiable->{$attribute})) {
-                return $notifiable->{$attribute};
+                return $this->stringify($notifiable->{$attribute});
             }
         }
 
         return null;
+    }
+
+    private function stringify(mixed $phoneNumber): mixed
+    {
+        return is_scalar($phoneNumber) ? (string) $phoneNumber : $phoneNumber;
     }
 
     /**
@@ -155,7 +167,7 @@ class TextifyChannel
      *
      * @param  mixed  $textifyData
      */
-    protected function getFrom($textifyData): ?string
+    protected function getFrom($textifyData): string|array|null
     {
         if (is_array($textifyData)) {
             return $textifyData['from'] ?? $textifyData['sender'] ?? $textifyData['sender_id'] ?? null;
@@ -177,7 +189,7 @@ class TextifyChannel
      *
      * @param  mixed  $textifyData
      */
-    protected function getDriver($textifyData): ?string
+    protected function getDriver($textifyData): string|array|null
     {
         if (is_array($textifyData)) {
             return $textifyData['driver'] ?? $textifyData['provider'] ?? $textifyData['via'] ?? null;
@@ -192,5 +204,16 @@ class TextifyChannel
         }
 
         return null;
+    }
+
+    protected function getMetadata(mixed $textifyData): array
+    {
+        $metadata = match (true) {
+            is_array($textifyData) => $textifyData['metadata'] ?? [],
+            is_object($textifyData) && method_exists($textifyData, 'getMetadata') => $textifyData->getMetadata(),
+            default => [],
+        };
+
+        return is_array($metadata) ? $metadata : [];
     }
 }
