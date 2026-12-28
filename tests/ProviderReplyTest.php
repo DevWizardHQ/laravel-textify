@@ -55,10 +55,11 @@ function bdCodeRows(): array
             'INVALID_MESSAGE_CONTENT' => ['114'],
         ]],
         [[BulkSmsBdProvider::class], '%s error', [
-            'SENDER_REJECTED' => ['1002'],
+            'SENDER_REJECTED' => ['1002', '1012', '1013', '1014', '1015', '1016', '1017'],
+            'PROVIDER_ERROR' => ['1003', '1040'],
             'SERVER_ERROR' => ['1005'],
             'INSUFFICIENT_BALANCE' => ['1006', '1007'],
-            'AUTHENTICATION_FAILED' => ['1011'],
+            'AUTHENTICATION_FAILED' => ['1011', '1018', '1019', '1020', '1021', '1031', '1032'],
         ]],
         [[AlphaSmsProvider::class], '{"error":%s,"msg":"x"}', [
             'PROVIDER_ERROR' => ['400', '404', '412'],
@@ -166,6 +167,7 @@ it('reads a success reply with any scalar type', function (string $class, string
     'bulksmsbd code' => [BulkSmsBdProvider::class, '202', null, null],
     'bulksmsbd words and code' => [BulkSmsBdProvider::class, 'SMS Submitted Successfully 202', null, null],
     'bulksmsbd words' => [BulkSmsBdProvider::class, 'Submitted successfully', null, null],
+    'bulksmsbd unicode words' => [BulkSmsBdProvider::class, 'Unicode SMS submitted successfully', null, null],
 ]);
 
 it('does not take an error reply for a success', function (string $class, string $body, string $code, ?string $reason) {
@@ -181,7 +183,11 @@ it('does not take an error reply for a success', function (string $class, string
     'bulksmsbd code with unsuccessful' => [BulkSmsBdProvider::class, '1005 unsuccessful', '1005', 'SERVER_ERROR'],
     'bulksmsbd unsuccessful' => [BulkSmsBdProvider::class, 'unsuccessful', 'UNKNOWN_ERROR', null],
     'bulksmsbd date' => [BulkSmsBdProvider::class, 'error on 2026-12-28', 'UNKNOWN_ERROR', null],
-    'bulksmsbd unlisted code' => [BulkSmsBdProvider::class, '1003 error', '1003', null],
+    'bulksmsbd bare unlisted code' => [BulkSmsBdProvider::class, '1040', '1040', 'PROVIDER_ERROR'],
+    'bulksmsbd unlisted code claiming success' => [BulkSmsBdProvider::class, '1234 SMS submitted successfully', '1234', null],
+    'bulksmsbd success with not' => [BulkSmsBdProvider::class, 'Not submitted successfully', 'UNKNOWN_ERROR', null],
+    'bulksmsbd success with failed' => [BulkSmsBdProvider::class, 'Failed, no success', 'UNKNOWN_ERROR', null],
+    'bulksmsbd success with invalid' => [BulkSmsBdProvider::class, 'Invalid request, success false', 'UNKNOWN_ERROR', null],
     'dhorola unlisted code' => [DhorolaSmsProvider::class, '{"response":[{"status":999}]}', '999', null],
     'alpha integer message' => [AlphaSmsProvider::class, '{"error":405,"msg":5}', '405', 'AUTHENTICATION_FAILED'],
     'alpha unlisted code' => [AlphaSmsProvider::class, '{"error":499,"msg":"x"}', '499', null],
@@ -268,10 +274,11 @@ it('reads a BulkSMSBD JSON reply by response_code', function (string $body, bool
     'integer success' => ['{"response_code":202,"message_id":5,"success_message":"SMS Submitted Successfully","error_message":""}', true, null, null, null],
     'string success' => ['{"response_code":"202"}', true, null, null, null],
     'success over status_code' => ['{"response_code":202,"status_code":1005}', true, null, null, null],
-    'error list' => ['{"response_code":1003,"error_message":["The api key field is required."]}', false, '1003', 'The api key field is required.', null],
+    'error list' => ['{"response_code":1003,"error_message":["The api key field is required."]}', false, '1003', 'The api key field is required.', 'PROVIDER_ERROR'],
     'error text' => ['{"response_code":"1011","error_message":"User Id not found"}', false, '1011', 'User Id not found', 'AUTHENTICATION_FAILED'],
     'error without text' => ['{"response_code":1007,"error_message":""}', false, '1007', 'Balance Insufficient', 'INSUFFICIENT_BALANCE'],
-    'unlisted without text' => ['{"response_code":1999}', false, '1999', 'Unknown error occurred', null],
+    'unlisted without text' => ['{"response_code":1999}', false, '1999', 'Unknown error occurred', 'PROVIDER_ERROR'],
+    'observed empty request' => ['{"response_code":1003,"success_message":"","error_message":"Please Required all fields, or Contact Your System Administrator"}', false, '1003', 'Please Required all fields, or Contact Your System Administrator', 'PROVIDER_ERROR'],
     'odd types' => ['{"response_code":["x"],"error_message":[["y"]]}', false, 'UNKNOWN_ERROR', 'Unknown error occurred', null],
 ]);
 
@@ -392,6 +399,29 @@ it('uses the default sender when the configured one is blank', function (string 
     [SasBulkSmsProvider::class, 'callerID', '0'],
     [MimSmsProvider::class, 'SenderName', 'MiMSMS'],
 ])->with(['', '  ']);
+
+it('posts BulkSMSBD requests as form fields', function (Closure $call, string $path, array $fields) {
+    $mock = new MockHandler([new Response(200, [], '{"response_code":202,"balance":1}')]);
+    $provider = new BulkSmsBdProvider(bdConfig());
+    (new ReflectionProperty($provider, 'client'))->setValue($provider, new Client(['handler' => HandlerStack::create($mock), 'base_uri' => 'https://sms.test']));
+
+    $call($provider);
+    $request = $mock->getLastRequest();
+    parse_str((string) $request->getBody(), $form);
+
+    expect($request->getMethod())->toBe('POST')
+        ->and((string) $request->getUri())->toBe('https://sms.test'.$path)
+        ->and($form)->toBe($fields);
+})->with([
+    'send' => [fn ($provider) => $provider->send(new TextifyMessage('01712345678', 'Hi')), '/api/smsapi', ['api_key' => 'k', 'type' => 'text', 'number' => '8801712345678', 'senderid' => 'S', 'message' => 'Hi']],
+    'balance' => [fn ($provider) => $provider->getBalance(), '/api/getBalanceApi', ['api_key' => 'k']],
+]);
+
+it('describes every listed BulkSMSBD code', function (string $code) {
+    $response = bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], '{"response_code":'.$code.'}'))->send(new TextifyMessage('01712345678', 'Hi'));
+
+    expect($response->getErrorMessage())->not->toBe('Unknown error occurred');
+})->with(['1002', '1003', '1005', '1006', '1007', '1011', '1012', '1013', '1014', '1015', '1016', '1017', '1018', '1019', '1020', '1021', '1031', '1032']);
 
 it('takes only a 100x to 103x number as a BulkSMSBD error code', function (string $body) {
     expect(bdProvider(BulkSmsBdProvider::class, [], new Response(200, [], $body))->getBalance())->toBe((float) $body);

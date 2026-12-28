@@ -21,6 +21,18 @@ class BulkSmsBdProvider extends BaseProvider
         '1006' => 'Balance Validity Not Available',
         '1007' => 'Balance Insufficient',
         '1011' => 'User Id not found',
+        '1012' => 'Masking SMS must be sent in Bengali',
+        '1013' => 'No gateway for this sender id',
+        '1014' => 'Sender type name not found for this sender id',
+        '1015' => 'No valid gateway for this sender id',
+        '1016' => 'No active price for this sender id',
+        '1017' => 'No price for this sender id',
+        '1018' => 'Account is disabled',
+        '1019' => 'Price of this account is disabled',
+        '1020' => 'Parent account not found',
+        '1021' => 'No active price on the parent account',
+        '1031' => 'Account is not verified',
+        '1032' => 'IP address is not whitelisted',
     ];
 
     /**
@@ -66,6 +78,19 @@ class BulkSmsBdProvider extends BaseProvider
             '1006' => FailureReason::InsufficientBalance,
             '1007' => FailureReason::InsufficientBalance,
             '1011' => FailureReason::AuthenticationFailed,
+            '1003' => FailureReason::ProviderError,
+            '1012' => FailureReason::SenderRejected,
+            '1013' => FailureReason::SenderRejected,
+            '1014' => FailureReason::SenderRejected,
+            '1015' => FailureReason::SenderRejected,
+            '1016' => FailureReason::SenderRejected,
+            '1017' => FailureReason::SenderRejected,
+            '1018' => FailureReason::AuthenticationFailed,
+            '1019' => FailureReason::AuthenticationFailed,
+            '1020' => FailureReason::AuthenticationFailed,
+            '1021' => FailureReason::AuthenticationFailed,
+            '1031' => FailureReason::AuthenticationFailed,
+            '1032' => FailureReason::AuthenticationFailed,
         ];
     }
 
@@ -83,9 +108,8 @@ class BulkSmsBdProvider extends BaseProvider
                 'message' => $message->getMessage(),
             ];
 
-            // Use GET method as documentation shows it supports both GET and POST
-            $response = $this->client->get('/api/smsapi', [
-                'query' => $params,
+            $response = $this->client->post('/api/smsapi', [
+                'form_params' => $params,
                 'headers' => [
                     'Accept' => 'text/plain,application/json',
                 ],
@@ -121,7 +145,10 @@ class BulkSmsBdProvider extends BaseProvider
             $code = $matches[1] ?? '';
             $errorCode = preg_match('/^1\d{3}$/', $code) === 1 ? $code : null;
 
-            if ($code === '202' || ($errorCode === null && preg_match('/\bsuccess(ful|fully)?\b/i', $responseText) === 1)) {
+            $negative = preg_match('/\b(not|un(?!icode\b|ique\b)[a-z]+|fail[a-z]*|error|invalid|reject[a-z]*)\b/i', $responseText) === 1;
+            $claimsSuccess = ! $negative && preg_match('/\bsuccess(ful|fully)?\b/i', $responseText) === 1;
+
+            if ($code === '202' || ($errorCode === null && $claimsSuccess)) {
                 return TextifyResponse::success(
                     messageId: uniqid('bulksmsbd_'),
                     status: 'sent',
@@ -132,7 +159,8 @@ class BulkSmsBdProvider extends BaseProvider
             return TextifyResponse::failed(
                 errorMessage: self::ERROR_MESSAGES[$errorCode ?? ''] ?? $responseText,
                 errorCode: $errorCode ?? 'UNKNOWN_ERROR',
-                rawResponse: $response
+                rawResponse: $response,
+                failureReason: $negative || $responseText === $errorCode ? $this->rejectionReason($errorCode)?->value : null
             );
         }
 
@@ -154,8 +182,18 @@ class BulkSmsBdProvider extends BaseProvider
                 ?? self::ERROR_MESSAGES[$statusCode ?? '']
                 ?? 'Unknown error occurred',
             errorCode: $statusCode ?? $this->replyString($response['code'] ?? null) ?? 'UNKNOWN_ERROR',
-            rawResponse: $response
+            rawResponse: $response,
+            failureReason: $this->rejectionReason($this->replyString($response['response_code'] ?? null))?->value
         );
+    }
+
+    private function rejectionReason(?string $code): ?FailureReason
+    {
+        if (preg_match('/^1\d{3}$/', $code ?? '') !== 1) {
+            return null;
+        }
+
+        return $this->errorReasons()[$code] ?? FailureReason::ProviderError;
     }
 
     private function errorText(mixed $value): ?string
@@ -180,8 +218,8 @@ class BulkSmsBdProvider extends BaseProvider
      */
     public function getBalance(): float
     {
-        $body = trim($this->balanceReply(fn () => $this->client->get('/api/getBalanceApi', [
-            'query' => [
+        $body = trim($this->balanceReply(fn () => $this->client->post('/api/getBalanceApi', [
+            'form_params' => [
                 'api_key' => $this->config['api_key'],
             ],
         ])));
