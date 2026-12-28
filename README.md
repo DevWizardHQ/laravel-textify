@@ -1,6 +1,7 @@
 # Laravel Textify
 
-Send SMS from Laravel through Bangladeshi and international gateways with one API.
+Send SMS from Laravel through seven Bangladeshi gateways, Twilio and Vonage with one API, with backup providers, a
+circuit breaker, sender names per provider, queues, notifications, events, activity tracking and your own gateways.
 
 [![Latest Version on Packagist](https://img.shields.io/packagist/v/devwizardhq/laravel-textify.svg?style=flat-square)](https://packagist.org/packages/devwizardhq/laravel-textify)
 [![GitHub Tests Action Status](https://img.shields.io/github/actions/workflow/status/devwizardhq/laravel-textify/run-tests.yml?branch=main&label=tests&style=flat-square)](https://github.com/devwizardhq/laravel-textify/actions?query=workflow%3Arun-tests+branch%3Amain)
@@ -8,24 +9,28 @@ Send SMS from Laravel through Bangladeshi and international gateways with one AP
 [![Total Downloads](https://img.shields.io/packagist/dt/devwizardhq/laravel-textify.svg?style=flat-square)](https://packagist.org/packages/devwizardhq/laravel-textify)
 [![License](https://img.shields.io/packagist/l/devwizardhq/laravel-textify.svg?style=flat-square)](https://packagist.org/packages/devwizardhq/laravel-textify)
 
-## Features
-
-- Seven Bangladeshi gateways, Twilio and Vonage behind one API.
-- Shared traffic, backup providers and a circuit breaker.
-- A sender name per provider.
-- Queued sending and a Laravel notification channel.
-- Events, optional activity tracking and your own gateways.
-
 ## Table of contents
 
-- [Requirements](#requirements), [Installation](#installation), [Quick start](#quick-start)
-- [Providers](#providers), [Configuration](#configuration)
-- [Sending SMS](#sending-sms), [Provider routing](#provider-routing)
-- [Notifications](#notifications), [Queues](#queues), [Events](#events)
-- [Activity tracking](#activity-tracking), [Custom providers](#custom-providers)
-- [Testing your app](#testing-your-app), [API reference](#api-reference), [Troubleshooting](#troubleshooting)
-- [Upgrading](#upgrading), [Changelog](#changelog), [Contributing](#contributing), [Security](#security),
-  [Credits](#credits), [License](#license)
+- [Requirements](#requirements)
+- [Installation](#installation)
+- [Quick start](#quick-start)
+- [Providers](#providers)
+- [Configuration](#configuration)
+- [Sending SMS](#sending-sms)
+- [Provider routing](#provider-routing)
+  - [via() and fallback()](#via-and-fallback)
+  - [Sender names](#sender-names)
+  - [Failures](#failures)
+  - [Circuit breaker](#circuit-breaker)
+- [Notifications](#notifications)
+- [Queues](#queues)
+- [Events](#events)
+- [Activity tracking](#activity-tracking)
+- [Custom providers](#custom-providers)
+- [Testing your app](#testing-your-app)
+- [API reference](#api-reference)
+- [Troubleshooting](#troubleshooting)
+- [Upgrading](#upgrading)
 
 ## Requirements
 
@@ -95,7 +100,14 @@ if ($response->isFailed()) {
 ```
 
 A rejection or a connection error moves to `alphasms`. After a timeout it does not, because the SMS may already be out.
-That is a working setup. The rest of this page is reference.
+That is a working setup. Test the backup too:
+
+```bash
+php artisan textify:test --driver=alphasms --to=01712345678
+```
+
+Next: [sender names](#sender-names), [notifications](#notifications), [queues](#queues) and
+[testing your app](#testing-your-app). The rest of this page is reference.
 
 ## Providers
 
@@ -117,21 +129,56 @@ sends anything.
 The Bangladeshi gateways accept `01712345678` and `8801712345678` and convert the number to the format they need. All but
 DhorolaSMS and BulkSMSBD also accept 10 digits starting with 1.
 
-Each section names the `.env` keys you fill in, then the optional ones with their defaults. Every provider also reads
+Each section lists the required `.env` keys, then the optional ones with their defaults. Every provider also reads
 `<PREFIX>_TIMEOUT` (30) and `<PREFIX>_CONNECT_TIMEOUT` (10): the longest wait for a reply and for a connection, in
-seconds. All but Twilio read `<PREFIX>_VERIFY_SSL` (`true`), which checks the TLS certificate; `false` keeps HTTPS
-encryption but accepts any certificate, and a path to a CA bundle also works.
+seconds. All but Twilio and Vonage read `<PREFIX>_VERIFY_SSL` (`true`), which checks the TLS certificate; `false` keeps
+HTTPS encryption but accepts any certificate, and a path to a CA bundle also works.
+
+<details>
+<summary>Required keys of all providers</summary>
+
+```env
+DHOROLA_API_KEY=
+DHOROLA_SENDER_ID=
+
+BULKSMSBD_API_KEY=
+BULKSMSBD_SENDER_ID=
+
+MIMSMS_USERNAME=
+MIMSMS_APIKEY=
+
+ESMS_API_TOKEN=
+ESMS_SENDER_ID=
+
+REVESMS_APIKEY=
+REVESMS_SECRETKEY=
+REVESMS_CLIENT_ID=
+
+SASBULKSMS_APIKEY=
+SASBULKSMS_SECRETKEY=
+
+ALPHASMS_API_KEY=
+
+TWILIO_ACCOUNT_SID=
+TWILIO_AUTH_TOKEN=
+TWILIO_FROM=
+
+NEXMO_API_KEY=
+NEXMO_API_SECRET=
+```
+
+</details>
 
 ### DhorolaSMS
 
-Keys: `DHOROLA_API_KEY`, `DHOROLA_SENDER_ID`. Defaults: `DHOROLA_BASE_URI` (`https://api.dhorolasms.net`).
+Required: `DHOROLA_API_KEY`, `DHOROLA_SENDER_ID`. Optional: `DHOROLA_BASE_URI` (`https://api.dhorolasms.net`).
 
 The API key, number and text are sent in the URL of a GET request. `api.dhorolasms.net` did not resolve on 2026-12-28:
 confirm your address with the provider.
 
 ### BulkSMSBD
 
-Keys: `BULKSMSBD_API_KEY`, `BULKSMSBD_SENDER_ID`. Defaults: `BULKSMSBD_BASE_URI` (`https://bulksmsbd.net`).
+Required: `BULKSMSBD_API_KEY`, `BULKSMSBD_SENDER_ID`. Optional: `BULKSMSBD_BASE_URI` (`https://bulksmsbd.net`).
 
 Send and balance requests are POST with form fields, so the key, number and text are not in the URL. POST is kept across
 301 and 302 redirects. A proxy set in `BULKSMSBD_BASE_URI` must accept POST. A plain text reply with a negative word,
@@ -139,7 +186,7 @@ such as `failed` or `invalid`, is not read as success.
 
 ### MiMSMS
 
-Keys: `MIMSMS_USERNAME`, `MIMSMS_APIKEY`, `MIMSMS_SENDER_ID`, `MIMSMS_CAMPAIGN_ID`. Defaults:
+Required: `MIMSMS_USERNAME`, `MIMSMS_APIKEY`. Optional: `MIMSMS_SENDER_ID`, `MIMSMS_CAMPAIGN_ID`,
 `MIMSMS_TRANSACTION_TYPE` (`T`), `MIMSMS_BASE_URI` (`https://api.mimsms.com`).
 
 The transaction type is `T` (transactional), `P` (promotional) or `D` (dynamic), and applies to every SMS. The campaign ID
@@ -147,7 +194,7 @@ is sent only with type `P`. Without a sender ID, `MiMSMS` is used as the sender 
 
 ### eSMS
 
-Keys: `ESMS_API_TOKEN`, `ESMS_SENDER_ID`. Defaults: `ESMS_BASE_URI` (`https://login.esms.com.bd`).
+Required: `ESMS_API_TOKEN`, `ESMS_SENDER_ID`. Optional: `ESMS_BASE_URI` (`https://login.esms.com.bd`).
 
 `getCost()` on the response holds the cost when the gateway returns one. eSMS reports no error codes, so the failure
 reason comes from the message text. Do not use `error_codes` for it: the key `unknown` covers every reply without a code,
@@ -155,37 +202,35 @@ unclear ones included.
 
 ### REVE SMS
 
-Keys: `REVESMS_APIKEY`, `REVESMS_SECRETKEY`, `REVESMS_CLIENT_ID`, `REVESMS_SENDER_ID`. Defaults: `REVESMS_BASE_URI`
-(`http://apismpp.revesms.com`), `REVESMS_BALANCE_URI` (`http://apismpp.revesms.com`).
+Required: `REVESMS_APIKEY`, `REVESMS_SECRETKEY`, `REVESMS_CLIENT_ID`. Optional: `REVESMS_SENDER_ID`,
+`REVESMS_BASE_URI` (`http://apismpp.revesms.com`), `REVESMS_BALANCE_URI` (`http://apismpp.revesms.com`).
 
 The client ID is required, also if you never check the balance. Without a sender ID, `REVESMS` is used as the sender
 name. `REVESMS_VERIFY_SSL` covers send, delivery status and balance requests.
 
 > [!WARNING]
 > The default address is plain `http`. Your API key, secret key, phone numbers and message texts travel unencrypted.
-> On 2026-12-28, `https://smpp.revesms.com:7790` answered the same API with a valid certificate. Set it in
-> `REVESMS_BASE_URI` and `REVESMS_BALANCE_URI`, and try it with `php artisan textify:test` before you rely on it. Or ask
-> REVE for an `https` address.
+> On 2026-12-28 the send API at `https://smpp.revesms.com:7790` answered with a valid certificate; the balance API was
+> not checked there. Set it in `REVESMS_BASE_URI` and test with `php artisan textify:test --driver=revesms`. Then set it in
+> `REVESMS_BALANCE_URI` and call `Textify::getBalance('revesms')`. Or ask REVE for an `https` address.
 
 ### SAS Bulk SMS
 
-Keys: `SASBULKSMS_APIKEY`, `SASBULKSMS_SECRETKEY`. Defaults: `SASBULKSMS_SENDER_ID` (`0`), `SASBULKSMS_BASE_URI`
-(`https://sms.sasbulksms.com:3050`).
+Required: `SASBULKSMS_APIKEY`, `SASBULKSMS_SECRETKEY`. Optional: `SASBULKSMS_SENDER_ID` (`0`),
+`SASBULKSMS_BASE_URI` (`https://sms.sasbulksms.com:3050`).
 
 It uses the REVE HTTP API and sends numbers as `8801XXXXXXXXX`. Sender ID `0` uses the account's default sender. The
 `https` address on port 3050 answered the API on 2026-12-28; check that your server can reach that port.
 
 ### Alpha SMS
 
-Keys: `ALPHASMS_API_KEY`, `ALPHASMS_SENDER_ID`. Defaults: `ALPHASMS_BASE_URI` (`https://api.sms.net.bd`).
-
-The sender ID is optional.
+Required: `ALPHASMS_API_KEY`. Optional: `ALPHASMS_SENDER_ID`, `ALPHASMS_BASE_URI` (`https://api.sms.net.bd`).
 
 ### Twilio
 
 Install the SDK with `composer require twilio/sdk`.
 
-Keys: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`.
+Required: `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN`, `TWILIO_FROM`.
 
 Numbers need `+` and the country code, such as `+8801712345678`. A local number such as `01712345678` never reaches
 Twilio, so use the `+880` form when it backs up a Bangladeshi gateway. A successful send has the status `queued` or
@@ -197,11 +242,12 @@ The provider name is `nexmo`.
 
 Install the SDK with `composer require vonage/client`.
 
-Keys: `NEXMO_API_KEY`, `NEXMO_API_SECRET`, `NEXMO_CLIENT_REF`. Defaults: `NEXMO_FROM` (`Vonage APIs`).
+Required: `NEXMO_API_KEY`, `NEXMO_API_SECRET`. Optional: `NEXMO_CLIENT_REF`, `NEXMO_FROM` (`Vonage APIs`).
 
 Numbers need `+` and the country code, as for Twilio. `vonage/client` does not install together with Guzzle 8.
-`NEXMO_VERIFY_SSL` is not used: the SDK always verifies. A throttled SMS fails at once with `RATE_LIMIT_EXCEEDED` and is
-not resent. A successful send has the status `sent`, and its cost is the sum of all message parts.
+`NEXMO_VERIFY_SSL` is not used: the SDK always verifies. A throttled SMS fails at once and is not resent:
+`getFailureReason()` is `RATE_LIMIT_EXCEEDED` and `getErrorCode()` is `PROVIDER_ERROR`. A successful send has the status
+`sent`, and its cost is the sum of all message parts.
 
 ## Configuration
 
@@ -340,7 +386,7 @@ when that is safe.
 | Equal load on two, one in reserve | `TEXTIFY_PROVIDER=mimsms,revesms`, `TEXTIFY_FALLBACK_PROVIDER=bulksmsbd` |
 | 70/30 load | `TEXTIFY_PROVIDER=mimsms,revesms`, `TEXTIFY_STRATEGY=weighted`, `TEXTIFY_WEIGHTS=mimsms:70,revesms:30` |
 | Always the first, others only on failure | `TEXTIFY_PROVIDER=mimsms,revesms`, `TEXTIFY_STRATEGY=failover` |
-| Never show another brand name | `TEXTIFY_MISSING_SENDER=skip` |
+| Never show another brand name | `TEXTIFY_MISSING_SENDER=skip`, with [names in `senders`](#sender-names) |
 
 `round_robin` (the default) takes turns, with a counter in the cache shared by all workers. `weighted` draws the first
 provider by weight and keeps the listed order for the rest; a provider without a weight is never drawn first. `failover`
@@ -363,7 +409,7 @@ With `TEXTIFY_PROVIDER=mimsms,revesms` and `TEXTIFY_FALLBACK_PROVIDER=bulksmsbd`
 | `Textify::fallback([])` | mimsms and revesms |
 
 `fallback()` replaces the reserve for this call, also when `strict_via` is on. Unknown names are ignored with a warning.
-`via()` throws if no name is known.
+If no name given to `fallback()` is known, the configured reserve stays. `via()` throws if no name is known.
 
 ### Sender names
 
@@ -407,8 +453,8 @@ with P's own sender and logs a warning, and `skip` moves on. If all are skipped,
 
 - A provider that cannot accept the number's format is passed over, since nothing was sent.
 - `getErrorCode()` keeps the gateway's own code and `getFailureReason()` has the reason above. For `UNCONFIRMED` and
-  `PROVIDER_UNAVAILABLE` the error code is `PROVIDER_ERROR`, and so it is for `AUTHENTICATION_FAILED` and
-  `RATE_LIMIT_EXCEEDED` from an HTTP status.
+  `PROVIDER_UNAVAILABLE` the error code is `PROVIDER_ERROR`. So it is for `AUTHENTICATION_FAILED` and
+  `RATE_LIMIT_EXCEEDED` when the gateway gave no code of its own or the SDK threw.
 - If every provider fails, you get the last response. `getAttempts()` lists each provider tried.
 - If no provider can be created (for example keys are missing), `send()` throws.
 - A Twilio or Vonage entry without its SDK is still tried. Its install hint can become the final error message; the other
@@ -425,9 +471,7 @@ with P's own sender and logs a warning, and `skip` moves on. If all are skipped,
 | MiMSMS, eSMS | Balance, key, sender and other stated rejections move on. The reason is read from the reply |
 | Twilio, Vonage | Errors from the SDK |
 
-For MiMSMS and eSMS, an empty or unreadable reply, or one that says the status is unknown, does not move on. A stated
-timeout follows `TEXTIFY_FALLBACK_ON_TIMEOUT` and a 5xx code follows `TEXTIFY_FALLBACK_ON_SERVER_ERROR`. These providers
-are paused at once only for a balance or authentication problem.
+For MiMSMS and eSMS, an empty or unreadable reply, or one that says the status is unknown, does not move on.
 
 To teach the router another code, add it to the provider's entry. Take it from your gateway's documentation:
 
@@ -438,7 +482,7 @@ To teach the router another code, add it to the provider's entry. Take it from y
 ],
 ```
 
-The values are the failure reasons above. Do not use `error_codes` for [eSMS](#esms).
+The values are the failure reasons above.
 
 ### Circuit breaker
 
@@ -556,6 +600,14 @@ Textify::to('01712345678')->message('Your report is ready')->queue('sms');
 Use `to()` and `message()` before `queue()`. Each SMS gets its own job, and it is routed like any other. Without `via()`,
 the worker picks the provider when the job runs.
 
+To queue different texts, pass a list:
+
+```php
+use DevWizard\Textify\Facades\Textify;
+
+Textify::to([['to' => '01712345678', 'message' => 'Hello John']])->queue();
+```
+
 | Key | Default | Meaning |
 | --- | --- | --- |
 | `TEXTIFY_QUEUE_CONNECTION` | | Empty uses the app default connection |
@@ -614,16 +666,23 @@ Event::listen(TextifyFailed::class, function (TextifyFailed $event) {
 
 - No `TextifyFailed` fires when no provider was asked to send: an invalid number, no sender name with
   `TEXTIFY_MISSING_SENDER=skip`, or a provider that could not be created. Check the response too.
+- A message refused by the [message rules](#logging-events-and-message-rules) fires no `TextifyFailed`.
 - A queued listener of `TextifyFailed` or `TextifyJobFailed` receives a `TextifyException` copy of the exception.
 - An error thrown by a `TextifySent` listener does not turn a sent SMS into a failure.
 
 ## Activity tracking
 
-Tracking is off by default. To store SMS in your database:
+Tracking is off by default. To store SMS in your database, create the table:
 
 ```bash
 php artisan textify:table
 php artisan migrate
+```
+
+Then turn tracking on in `.env`:
+
+```env
+TEXTIFY_ACTIVITY_TRACKING_ENABLED=true
 ```
 
 | Key | Default | Meaning |
@@ -632,7 +691,7 @@ php artisan migrate
 | `TEXTIFY_ACTIVITY_DRIVER` | `database` | `database`, `file` or `null` |
 | `TEXTIFY_ACTIVITY_RETENTION_DAYS` | `90` | Age at which `textify:prune` deletes rows |
 
-There is one row per provider tried, with the status `sending`, `sent` or `failed`. The gateway's message ID is in
+A message refused by the message rules leaves no row. Otherwise there is one row per provider tried, with the status `sending`, `sent` or `failed`. The gateway's message ID is in
 `metadata.provider_message_id`. The `file` driver writes JSON lines to `storage/logs/textify-activities.log`; queries and
 pruning work with `database` only.
 
@@ -681,13 +740,6 @@ matches and a progress bar; in the scheduler it prints plain text. Schedule it i
 use Illuminate\Support\Facades\Schedule;
 
 Schedule::command('textify:prune')->daily()->withoutOverlapping();
-```
-
-A config published before v1.10 has no `retention_days` in `activity_tracking`. Add it, or the command deletes nothing
-unless you pass `--days`:
-
-```php
-'retention_days' => env('TEXTIFY_ACTIVITY_RETENTION_DAYS', 90),
 ```
 
 ## Custom providers
@@ -842,7 +894,6 @@ In the `testing` environment, a notification without a `driver` uses the `array`
 | `via(string\|array $driver)`, `driver(...)` | manager copy | Choose providers. Throws if none is known |
 | `fallback(string\|array $driver)` | manager copy | Replace the backups. `[]` means none |
 | `queue(?string $queueName = null)` | pending dispatch or array | Send on the queue |
-| `reset()` | manager | Clear recipients, text and sender of this instance |
 | `getBalance(?string $provider = null)` | `float` | Account balance |
 | `getProviders()` | `array` | Names of all providers |
 | `hasProvider(string $name)` | `bool` | Whether the name is known |
@@ -863,16 +914,10 @@ In the `testing` environment, a notification without a `driver` uses the `array`
 | `toArray()` | `array` | All fields |
 | `static success(?string $messageId = null, ?float $cost = null, ?string $status = null, array $rawResponse = [])` | `TextifyResponse` | For custom providers |
 | `static failed(?string $errorMessage = null, ?string $errorCode = null, array $rawResponse = [], ?string $failureReason = null)` | `TextifyResponse` | For custom providers |
-| `withErrorMessage(?string $errorMessage)`, `withFailureReason(?string $reason)`, `withRouting(?string $provider, array $attempts)` | `TextifyResponse` | A changed copy |
 | **`DTOs\TextifyMessage`** (what a provider gets) | | |
 | `static create(string $to, string $message, ?string $from = null, array $metadata = [])` | `TextifyMessage` | New message |
-| `getId()`, `getTo()`, `getMessage()` | `string` | |
-| `getFrom()` | `?string` | |
-| `getMetadata()`, `toArray()` | `array` | |
 | **`Notifications\TextifyMessage`** | | |
 | `static create(string $message, string\|array\|null $from = null, string\|array\|null $driver = null, array $metadata = [])` | message | New notification message |
-| `message()`, `from()`, `driver()`, `metadata()` | message | A changed copy |
-| `getMessage()`, `getFrom()`, `getDriver()`, `getMetadata()`, `toArray()` | value | Read the fields |
 | **`Contracts\TextifyProviderInterface`** | | |
 | `send(TextifyMessage $message)` | `TextifyResponse` | Send one SMS without routing |
 | `sendBulk(array $messages)` | `array` | Send each `TextifyMessage` without routing |
