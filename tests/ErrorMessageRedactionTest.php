@@ -43,14 +43,14 @@ it('keeps the query string out of failed sends', function (string $class, Closur
     });
 
     $response = redactionProvider($class, $exception(new Request('GET', REDACTION_URL)))
-        ->send(new TextifyMessage(to: '8801700000000', message: 'SecretText'));
+        ->send(new TextifyMessage(to: '01700000000', message: 'SecretText'));
 
     $errors = implode("\n", array_filter($logged, fn (string $entry) => str_contains($entry, 'failed with exception')));
 
     expect($response->getErrorCode())->toBe($code)
         ->and($response->getErrorMessage())->toContain('cURL error', 'https://sms.test/smsapi')
         ->and(redactionLeaks($response->getErrorMessage()))->toBeFalse()
-        ->and($errors)->toContain('cURL error')
+        ->and($errors)->toContain('cURL error', '"to":"01700000000"')
         ->and(redactionLeaks($errors))->toBeFalse();
     Event::assertDispatched(TextifyFailed::class, fn (TextifyFailed $event) => ! redactionLeaks(json_encode($event->response->toArray())));
 })->with([BulkSmsBdProvider::class, DhorolaSmsProvider::class])->with([

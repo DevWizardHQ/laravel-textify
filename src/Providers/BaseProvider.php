@@ -228,7 +228,7 @@ abstract class BaseProvider implements TextifyProviderInterface
             // Log exception for debugging
             SafeLog::write('error', 'Textify sending failed with exception', [
                 'provider' => $this->getName(),
-                'message_id' => $message->getId(),
+                'to' => $message->to,
                 'error' => SafeLog::redact($e->getMessage()),
                 'trace' => $e->getTraceAsString(),
             ]);
