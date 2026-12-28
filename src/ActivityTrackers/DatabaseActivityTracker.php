@@ -101,7 +101,7 @@ class DatabaseActivityTracker implements ActivityTrackerInterface
 
             $total = $query->count();
             $successful = (clone $query)->where('success', true)->count();
-            $failed = (clone $query)->where('success', false)->count();
+            $failed = (clone $query)->where('status', 'failed')->count();
 
             return [
                 'total' => $total,

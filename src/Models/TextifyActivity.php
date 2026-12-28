@@ -124,6 +124,6 @@ class TextifyActivity extends Model
     {
         $cost = $this->getAttribute('cost');
 
-        return $cost ? '$'.number_format($cost, 4) : 'N/A';
+        return $cost ? '$'.number_format((float) $cost, 4) : 'N/A';
     }
 }

@@ -169,3 +169,12 @@ it('keeps a row that stops matching the filters before the delete', function () 
 
     expect($changed)->toBeTrue()->and(TextifyActivity::count())->toBe(1);
 });
+
+it('rejects a boolean retention', function () {
+    config()->set('textify.activity_tracking.retention_days', true);
+    activity(3);
+
+    $this->artisan('textify:prune')->assertFailed();
+
+    expect(TextifyActivity::count())->toBe(1);
+});

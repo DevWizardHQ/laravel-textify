@@ -170,3 +170,17 @@ it('never lets a tracker write throw', function (string $class) {
 
     expect(TextifyActivity::count())->toBeLessThanOrEqual(1);
 })->with([DatabaseActivityTracker::class, DatabaseLogger::class]);
+
+it('does not count an SMS still being sent as failed', function () {
+    trackedRow('sent');
+    trackedRow('failed', ['status' => 'failed', 'success' => false]);
+    trackedRow('flying', ['status' => 'sending', 'success' => false]);
+
+    expect((new DatabaseActivityTracker)->getStats())->toMatchArray(['total' => 3, 'successful' => 1, 'failed' => 1]);
+});
+
+it('formats a stored cost', function (?float $cost, string $expected) {
+    $row = trackedRow('one', ['cost' => $cost]);
+
+    expect($row->refresh()->getCostFormatted())->toBe($expected);
+})->with([[0.25, '$0.2500'], [null, 'N/A']]);
