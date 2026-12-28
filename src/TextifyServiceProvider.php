@@ -7,6 +7,7 @@ namespace DevWizard\Textify;
 use DevWizard\Textify\Channels\TextifyChannel;
 use DevWizard\Textify\Commands\PruneActivitiesCommand;
 use DevWizard\Textify\Commands\PublishTableCommand;
+use DevWizard\Textify\Commands\RoutingStatusCommand;
 use DevWizard\Textify\Commands\TextifyCommand;
 use DevWizard\Textify\Contracts\TextifyManagerInterface;
 use DevWizard\Textify\Contracts\TextifyProviderInterface;
@@ -41,6 +42,7 @@ class TextifyServiceProvider extends PackageServiceProvider
                 TextifyCommand::class,
                 PublishTableCommand::class,
                 PruneActivitiesCommand::class,
+                RoutingStatusCommand::class,
             ]);
     }
 
