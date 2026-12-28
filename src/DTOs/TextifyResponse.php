@@ -35,6 +35,8 @@ class TextifyResponse
 
     public const ERROR_INVALID_MESSAGE_CONTENT = 'INVALID_MESSAGE_CONTENT';
 
+    public const ERROR_SENDER_NOT_CONFIGURED = 'SENDER_NOT_CONFIGURED';
+
     /**
      * Create a new TextifyResponse instance
      *
@@ -45,6 +47,7 @@ class TextifyResponse
      * @param  array  $rawResponse  Raw response from the provider
      * @param  float|null  $cost  SMS sending cost (if available)
      * @param  string|null  $status  Current message status
+     * @param  list<array{provider: string, error_code: ?string, failure_reason: ?string}>  $attempts
      */
     public function __construct(
         public readonly bool $success,
@@ -53,7 +56,10 @@ class TextifyResponse
         public readonly ?string $errorCode = null,
         public readonly array $rawResponse = [],
         public readonly ?float $cost = null,
-        public readonly ?string $status = null
+        public readonly ?string $status = null,
+        public readonly ?string $provider = null,
+        public readonly ?string $failureReason = null,
+        public readonly array $attempts = []
     ) {}
 
     /**
@@ -105,6 +111,58 @@ class TextifyResponse
         return $this->status;
     }
 
+    public function getProvider(): ?string
+    {
+        return $this->provider ?? null;
+    }
+
+    public function getFailureReason(): ?string
+    {
+        return $this->failureReason ?? null;
+    }
+
+    /**
+     * @return list<array{provider: string, error_code: ?string, failure_reason: ?string}>
+     */
+    public function getAttempts(): array
+    {
+        return get_object_vars($this)['attempts'] ?? [];
+    }
+
+    public function withErrorMessage(?string $errorMessage): self
+    {
+        return $this->copy($this->getProvider(), $this->getFailureReason(), $this->getAttempts(), $errorMessage);
+    }
+
+    public function withFailureReason(?string $reason): self
+    {
+        return $this->copy($this->getProvider(), $reason, $this->getAttempts());
+    }
+
+    /**
+     * @param  list<array{provider: string, error_code: ?string, failure_reason: ?string}>  $attempts
+     */
+    public function withRouting(?string $provider, array $attempts): self
+    {
+        return $this->copy($provider, $this->getFailureReason(), $attempts);
+    }
+
+    private function copy(?string $provider, ?string $failureReason, array $attempts, ?string $errorMessage = null): self
+    {
+        return new self(
+            success: $this->success,
+            messageId: $this->messageId,
+            errorMessage: $errorMessage ?? $this->errorMessage,
+            errorCode: $this->errorCode,
+            rawResponse: $this->rawResponse,
+            cost: $this->cost,
+            status: $this->status,
+            provider: $provider,
+            failureReason: $failureReason,
+            attempts: $attempts
+        );
+    }
+
     public function getMetadata(): array
     {
         return $this->rawResponse;
@@ -120,6 +178,9 @@ class TextifyResponse
             'rawResponse' => $this->rawResponse,
             'cost' => $this->cost,
             'status' => $this->status,
+            'provider' => $this->getProvider(),
+            'failureReason' => $this->getFailureReason(),
+            'attempts' => $this->getAttempts(),
         ];
     }
 
@@ -141,13 +202,15 @@ class TextifyResponse
     public static function failed(
         ?string $errorMessage = null,
         ?string $errorCode = null,
-        array $rawResponse = []
+        array $rawResponse = [],
+        ?string $failureReason = null
     ): self {
         return new self(
             success: false,
             errorMessage: $errorMessage,
             errorCode: $errorCode,
-            rawResponse: $rawResponse
+            rawResponse: $rawResponse,
+            failureReason: $failureReason
         );
     }
 }

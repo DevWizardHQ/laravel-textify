@@ -6,6 +6,7 @@ namespace DevWizard\Textify;
 
 use DevWizard\Textify\Contracts\TextifyManagerInterface;
 use DevWizard\Textify\Contracts\TextifyProviderInterface;
+use DevWizard\Textify\DTOs\TextifyResponse;
 
 /**
  * Laravel Textify - Main SMS Facade Class
@@ -41,9 +42,14 @@ class Textify
      * 3. Different messages to different numbers: send([['to' => '01712345678', 'message' => 'msg1'], ['to' => '01812345678', 'message' => 'msg2']])
      * 4. Pre-prepared contacts: send() // if contacts were prepared beforehand
      */
-    public function send(string|array|null $to = null, ?string $message = null, ?string $from = null): mixed
+    public function send(string|array|null $to = null, ?string $message = null, string|array|null $from = null): mixed
     {
         return $this->textify->send($to, $message, $from);
+    }
+
+    public function sendWithFallback(string $to, string $message, string|array|null $from = null): TextifyResponse
+    {
+        return $this->textify->sendWithFallback($to, $message, $from);
     }
 
     /**
@@ -65,7 +71,7 @@ class Textify
     /**
      * Set sender ID
      */
-    public function from(string $from): TextifyManagerInterface
+    public function from(string|array $from): TextifyManagerInterface
     {
         return $this->textify->from($from);
     }
@@ -73,7 +79,7 @@ class Textify
     /**
      * Send SMS using a specific driver
      */
-    public function via(string $driver): TextifyManagerInterface
+    public function via(string|array $driver): TextifyManagerInterface
     {
         return $this->textify->via($driver);
     }
@@ -89,7 +95,7 @@ class Textify
     /**
      * Set fallback driver
      */
-    public function fallback(string $driver): TextifyManagerInterface
+    public function fallback(string|array $driver): TextifyManagerInterface
     {
         return $this->textify->fallback($driver);
     }
@@ -97,7 +103,7 @@ class Textify
     /**
      * Select SMS provider (alias for via)
      */
-    public function driver(string $driver): TextifyManagerInterface
+    public function driver(string|array $driver): TextifyManagerInterface
     {
         return $this->textify->driver($driver);
     }

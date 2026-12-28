@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace DevWizard\Textify\Contracts;
 
+use DevWizard\Textify\DTOs\TextifyResponse;
+
 interface TextifyManagerInterface
 {
     /**
@@ -13,7 +15,9 @@ interface TextifyManagerInterface
      * 3. Different messages to different numbers: send([['to' => '01712345678', 'message' => 'msg1'], ['to' => '01812345678', 'message' => 'msg2']])
      * 4. Pre-prepared contacts: send() // if contacts were prepared beforehand
      */
-    public function send(string|array|null $to = null, ?string $message = null, ?string $from = null): mixed;
+    public function send(string|array|null $to = null, ?string $message = null, string|array|null $from = null): mixed;
+
+    public function sendWithFallback(string $to, string $message, string|array|null $from = null): TextifyResponse;
 
     /**
      * Prepare contacts for later sending
@@ -28,17 +32,17 @@ interface TextifyManagerInterface
     /**
      * Set sender ID
      */
-    public function from(string $from): self;
+    public function from(string|array $from): self;
 
     /**
      * Send SMS using a specific driver
      */
-    public function via(string $driver): self;
+    public function via(string|array $driver): self;
 
     /**
      * Alias for via() method for Laravel Manager pattern compatibility
      */
-    public function driver(string $driver): self;
+    public function driver(string|array $driver): self;
 
     /**
      * Queue SMS for later sending
@@ -53,7 +57,7 @@ interface TextifyManagerInterface
     /**
      * Set fallback driver
      */
-    public function fallback(string $driver): self;
+    public function fallback(string|array $driver): self;
 
     /**
      * Reset prepared data

@@ -45,7 +45,7 @@ Activate this skill when:
    }
    ```
 
-3. **Use the fluent builder** for complex sends. Methods like `via()`, `to()`, `message()`, and `from()` return a clone; `fallback()` mutates the current instance:
+3. **Use the fluent builder** for complex sends. `via()`, `fallback()`, `to()`, `message()` and `from()` all return a clone, so chain them:
    ```php
    // With specific provider
    $response = Textify::via('twilio')
@@ -54,12 +54,12 @@ Activate this skill when:
        ->from('MyApp')
        ->send();
 
-   // With fallback
+   // With a backup for this call
    $response = Textify::via('dhorola')
        ->fallback('bulksmsbd')
        ->to('01712345678')
        ->message('Critical alert!')
-       ->sendWithFallback();
+       ->send();
    ```
 
 4. **For multiple recipients, pass an array to `to()`**:
@@ -67,7 +67,7 @@ Activate this skill when:
    $responses = Textify::to(['01712345678', '01812345678', '01912345678'])
        ->message('System maintenance at 2 AM.')
        ->send();
-   // Returns array of TextifyResponse — one per recipient
+   // Returns array of TextifyResponse, one per recipient. Check each one; never resend the whole list.
    ```
 
 5. **ALWAYS queue non-critical SMS** to avoid blocking HTTP requests:
@@ -86,13 +86,28 @@ Activate this skill when:
    $response = Textify::send($phone, "Your OTP is {$otp}");
    ```
 
-6. **ALWAYS use `fallback()` for critical messages** (OTP, password reset, alerts). Use `sendWithFallback()` to enable automatic fallback routing:
+6. **Configure the backup in `.env`, not in code.** `send()`, `queue()` and notifications use it on their own:
+   ```env
+   TEXTIFY_PROVIDER=bulksmsbd
+   TEXTIFY_FALLBACK_PROVIDER=mimsms
+   ```
+   - Several names share the load: `TEXTIFY_PROVIDER=mimsms,revesms` (`TEXTIFY_STRATEGY=round_robin|weighted|failover`).
+   - `via('x')` tries `x` first and may move on. To use only `x`: `Textify::via('x')->fallback([])`.
+   - Never write your own retry loop, and never resend from a `TextifyFailed` listener (it can send the SMS twice).
+   - A gateway code the package does not know stops routing until you add it to `error_codes` (not for eSMS, which sends no codes).
+   - After a timeout the package does not try another provider, because the SMS may be out. Do not resend it yourself.
+   - Run `php artisan textify:routing` to check the setup. Details: https://github.com/DevWizardHQ/laravel-textify/blob/main/README.md#provider-routing
+
+   **Sender (masking) names** differ per gateway. List them in `config/textify.php` and pass the key to `from()`:
    ```php
-   $response = Textify::via('dhorola')
-       ->fallback('bulksmsbd')
-       ->to($phone)
-       ->message("Your verification code is {$code}")
-       ->sendWithFallback();
+   // config/textify.php
+   return [
+       'senders' => ['acme' => ['dhorola' => 'ACME', 'bulksmsbd' => '8809612345678']],
+   ];
+   ```
+   ```php
+   Textify::from('acme')->send($phone, $message);
+   Textify::from(['dhorola' => 'ACME', 'bulksmsbd' => 'ACME BD'])->send($phone, $message);
    ```
 
 7. **NEVER hardcode provider names in application code** when possible. Use the config default:
@@ -138,12 +153,14 @@ Activate this skill when:
    {
        use Notifiable;
 
-       public function routeNotificationForTextify($notification): string
+       public function routeNotificationForTextify($notification): ?string
        {
            return $this->phone_number;
        }
    }
    ```
+
+   Returning `null` or `''` sends no SMS. A failed SMS does not throw from a notification; listen to Laravel's `NotificationFailed` (channel `textify`) or `TextifyFailed`.
 
    The channel auto-detects these attributes if the method is not defined: `phone_number`, `phone`, `mobile`, `phn`, `mobile_number`, `cell`. But explicit routing is preferred.
 
@@ -188,22 +205,24 @@ Activate this skill when:
 
         protected function sendSms(TextifyMessage $message): array
         {
-            $response = Http::post('https://api.mysms.com/send', [
-                'api_key' => $this->config['api_key'],
-                'to' => $message->getTo(),
-                'message' => $message->getMessage(),
-                'from' => $message->getFrom() ?? $this->config['sender_id'],
+            $response = $this->client->post('https://api.mysms.com/send', [
+                'json' => [
+                    'api_key' => $this->config['api_key'],
+                    'to' => $message->getTo(),
+                    'message' => $message->getMessage(),
+                    'from' => $message->getFrom() ?? $this->config['sender_id'],
+                ],
             ]);
 
-            return $response->json();
+            return $this->decodeReply($response->getBody()->getContents());
         }
 
         protected function parseApiResponse(array $response): TextifyResponse
         {
-            if ($response['status'] === 'success') {
+            if (($response['status'] ?? null) === 'success') {
                 return TextifyResponse::success(
-                    messageId: $response['id'],
-                    cost: $response['cost'] ?? null,
+                    messageId: (string) $response['id'],
+                    cost: isset($response['cost']) ? (float) $response['cost'] : null,
                     status: 'sent',
                     rawResponse: $response,
                 );
@@ -211,7 +230,7 @@ Activate this skill when:
 
             return TextifyResponse::failed(
                 errorMessage: $response['error'] ?? 'Unknown error',
-                errorCode: $response['code'] ?? 'UNKNOWN',
+                errorCode: (string) ($response['code'] ?? 'UNKNOWN'),
                 rawResponse: $response,
             );
         }
@@ -220,7 +239,7 @@ Activate this skill when:
 
 13. **Register custom providers in config**, not in service providers:
     ```php
-    // config/textify.php → providers
+    // config/textify.php, providers
     'mysms' => [
         'driver' => 'mysms',
         'class' => \App\Services\MySmsProvider::class,
@@ -228,6 +247,8 @@ Activate this skill when:
         'sender_id' => env('MYSMS_SENDER_ID'),
     ],
     ```
+
+    Map the gateway's codes with `'error_codes' => ['YOUR_CODE' => 'INSUFFICIENT_BALANCE']` in the provider entry (take the code from your gateway's documentation). An unmapped code stops routing.
 
 14. **ALWAYS use `TextifyResponse::success()` and `TextifyResponse::failed()`** static factories in custom providers. Never construct `TextifyResponse` directly.
 
@@ -238,42 +259,44 @@ Activate this skill when:
     # .env (development)
     TEXTIFY_PROVIDER=log
 
-    # .env (testing)
+    # .env (testing): leave the real providers' keys empty, because via() and ->driver() ignore TEXTIFY_PROVIDER
     TEXTIFY_PROVIDER=array
 
     # .env (production)
-    TEXTIFY_PROVIDER=dhorola
-    TEXTIFY_FALLBACK_PROVIDER=bulksmsbd
+    TEXTIFY_PROVIDER=bulksmsbd
+    TEXTIFY_FALLBACK_PROVIDER=mimsms
     ```
 
 16. **ALWAYS use the `array` driver in tests**, then assert against stored messages:
     ```php
     use DevWizard\Textify\Providers\ArrayProvider;
 
-    // In test setup or phpunit.xml
-    // TEXTIFY_PROVIDER=array
+    // In phpunit.xml: TEXTIFY_PROVIDER=array
 
-    public function test_otp_is_sent(): void
+    class OtpTest extends TestCase
     {
-        ArrayProvider::clearMessages();
+        public function test_otp_is_sent(): void
+        {
+            ArrayProvider::clearMessages();
 
-        // Trigger the action that sends SMS
-        $this->post('/send-otp', ['phone' => '01712345678']);
+            // Trigger the action that sends SMS
+            $this->post('/send-otp', ['phone' => '01712345678']);
 
-        $messages = ArrayProvider::getMessages();
-        $this->assertCount(1, $messages);
-        $this->assertStringContainsString('OTP', $messages[0]['message']);
-        $this->assertEquals('01712345678', $messages[0]['to']);
-    }
+            $messages = ArrayProvider::getMessages();
+            $this->assertCount(1, $messages);
+            $this->assertStringContainsString('OTP', $messages[0]['message']);
+            $this->assertEquals('01712345678', $messages[0]['to']);
+        }
 
-    protected function tearDown(): void
-    {
-        ArrayProvider::clearMessages();
-        parent::tearDown();
+        protected function tearDown(): void
+        {
+            ArrayProvider::clearMessages();
+            parent::tearDown();
+        }
     }
     ```
 
-17. **NEVER send real SMS in tests**. The `array` driver stores messages in memory without making HTTP calls.
+17. **NEVER send real SMS in tests**. The `array` driver stores messages in memory without making HTTP calls. `TEXTIFY_PROVIDER=array` does not cover an explicit `via()` or `->driver()`, so keep real provider keys empty in the test environment.
 
 ### Event & Tracking Rules
 
@@ -292,7 +315,8 @@ Activate this skill when:
 
     Event::listen(TextifyFailed::class, function (TextifyFailed $event) {
         // $event->exception — ?\Throwable
-        // Alert ops team, retry logic, etc.
+        // Alert the ops team. Never resend here, and do not log the exception message:
+        // it can hold the API key. Use $event->response->getErrorMessage().
     });
     ```
 
@@ -325,8 +349,8 @@ Activate this skill when:
     // By provider
     $twilioFailed = TextifyActivity::failed()->byProvider('twilio')->lastDays(7)->get();
 
-    // By recipient
-    $history = TextifyActivity::byRecipient('01712345678')->latest()->get();
+    // By recipient. Rows hold the number in the provider's format, so search all forms.
+    $history = TextifyActivity::whereIn('to', ['01712345678', '8801712345678', '+8801712345678'])->latest()->get();
     ```
 
 ## Complete Implementation Patterns
@@ -345,11 +369,9 @@ class OtpController extends Controller
         cache()->put("otp:{$request->phone}", $otp, now()->addMinutes(5));
         cache()->put("otp_attempts:{$request->phone}", 0, now()->addMinutes(5));
 
-        $response = Textify::via(config('textify.default'))
-            ->fallback(config('textify.fallback'))
-            ->to($request->phone)
+        $response = Textify::to($request->phone)
             ->message(__('Your verification code is :code. Valid for 5 minutes.', ['code' => $otp]))
-            ->sendWithFallback();
+            ->send();
 
         if ($response->isFailed()) {
             return back()->withErrors(['phone' => __('Failed to send OTP. Please try again.')]);
@@ -380,7 +402,7 @@ class OtpController extends Controller
 
         $cached = cache()->pull("otp:{$request->phone}");
 
-        if (!$cached || (int) $request->otp !== $cached) {
+        if (!$cached || (int) $request->otp !== (int) $cached) {
             // Put back so subsequent attempts can still match (pull removes it)
             if ($cached) {
                 cache()->put("otp:{$request->phone}", $cached, now()->addMinutes(5));
@@ -436,6 +458,8 @@ class SendPromotionalSms implements ShouldQueue
 {
     use Dispatchable, InteractsWithQueue, Queueable, SerializesModels;
 
+    public int $tries = 1;
+
     public function __construct(
         private string $message,
         private array $phoneNumbers,
@@ -465,12 +489,13 @@ SendPromotionalSms::dispatch('Flash sale! 50% off everything today.', $phones);
 | eSMS | `esms` | BD | `api_token`, `sender_id` |
 | Reve SMS | `revesms` | BD | `apikey`, `secretkey`, `client_id` |
 | Alpha SMS | `alphasms` | BD | `api_key` |
+| SAS Bulk SMS | `sasbulksms` | BD | `apikey`, `secretkey` |
 | Twilio | `twilio` | Global | `account_sid`, `auth_token`, `from` |
 | Nexmo/Vonage | `nexmo` | Global | `api_key`, `api_secret`, `from` |
 | Log | `log` | Dev | — (writes to Laravel log) |
 | Array | `array` | Test | — (stores in memory) |
 
-**Phone number formatting**: Bangladeshi providers auto-format to their required format (`01XXXXXXXXX` or `8801XXXXXXXXX`). Global providers use `+E.164`. You do NOT need to pre-format numbers.
+**Phone number formatting**: Bangladeshi providers auto-format to their required format (`01XXXXXXXXX` or `8801XXXXXXXXX`). Twilio and Vonage need `+` and the country code (`+8801712345678`); a local `01...` number never reaches them.
 
 ## Response Object Reference (`TextifyResponse`)
 
@@ -482,7 +507,10 @@ SendPromotionalSms::dispatch('Flash sale! 50% off everything today.', $phones);
 | `getErrorMessage()` | `?string` | Human-readable error |
 | `getErrorCode()` | `?string` | Machine-readable error code |
 | `getCost()` | `?float` | Cost of the message |
-| `getStatus()` | `?string` | Delivery status string |
+| `getStatus()` | `?string` | Status of the send, for example `sent` or `queued` |
+| `getProvider()` | `?string` | Provider that sent it, or the last one tried |
+| `getFailureReason()` | `?string` | Normalised reason, for example `INSUFFICIENT_BALANCE` |
+| `getAttempts()` | `array` | Each provider tried |
 | `getRawResponse()` | `array` | Full provider response |
 
 ## Artisan Commands
@@ -491,6 +519,7 @@ SendPromotionalSms::dispatch('Flash sale! 50% off everything today.', $phones);
 php artisan textify:test                                     # Asks for the number and the provider
 php artisan textify:test --to=01712345678 --message="Test"  # Send test SMS
 php artisan textify:test --driver=twilio                     # Test specific provider
+php artisan textify:routing                                  # Check the routing setup
 php artisan textify:table                                    # Publish activity migration
 php artisan textify:prune --days=45                          # Delete old activity rows (filters: --failed, --successful, --status, --provider, --all, --dry-run)
 ```
@@ -501,10 +530,11 @@ php artisan textify:prune --days=45                          # Delete old activi
 |---|---|
 | Instantiating providers directly | Use `Textify::` facade or `Textify::via('name')` |
 | Sending SMS synchronously in web requests for non-critical messages | Use `->queue()` for non-critical SMS |
-| No fallback for OTP/critical messages | Use `->fallback('provider')->sendWithFallback()` |
+| No backup for OTP/critical messages | Set `TEXTIFY_FALLBACK_PROVIDER` |
+| Resending from a `TextifyFailed` listener or after a timeout | Let routing handle it |
 | Hardcoding `Textify::via('dhorola')` everywhere | Set `TEXTIFY_PROVIDER` in `.env`, use default |
-| Running real SMS in tests | Set `TEXTIFY_PROVIDER=array` in test env |
+| Running real SMS in tests | Set `TEXTIFY_PROVIDER=array` and leave real provider keys empty (`via()` and `->driver()` skip the default) |
 | Not checking `$response->isSuccessful()` | ALWAYS check response and handle failures |
-| Manual phone number formatting | Providers auto-format — pass raw numbers |
+| Manual phone number formatting | Bangladeshi providers format numbers themselves; Twilio and Vonage need `+880...` |
 | Using `Textify::send()` in Notification classes | Use `toTextify()` returning `TextifyMessage` |
 | Not clearing `ArrayProvider::clearMessages()` between tests | ALWAYS clear in `tearDown()` |

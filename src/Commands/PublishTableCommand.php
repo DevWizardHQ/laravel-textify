@@ -18,6 +18,15 @@ class PublishTableCommand extends Command
 
     protected $description = 'Publish the Textify SMS logs database migration';
 
+    /** @return list<string> */
+    public static function existingMigrations(): array
+    {
+        return [
+            ...File::glob(database_path('migrations/*_create_textify_table.php')),
+            ...File::glob(database_path('migrations/*_create_textify_activities_table.php')),
+        ];
+    }
+
     public function handle(): int
     {
         $stubPath = __DIR__.'/../../database/migrations/create_textify_table.php.stub';
@@ -28,19 +37,15 @@ class PublishTableCommand extends Command
             return self::FAILURE;
         }
 
-        $existing = File::glob(database_path('migrations/*_create_textify_activities_table.php'));
+        $existing = self::existingMigrations();
 
         if ($existing !== []) {
             $this->caution('Migration already exists: '.basename($existing[0]));
 
-            if (! $this->agrees('Do you want to create a new migration anyway?', 'Two migrations for the same table fail when you migrate.')) {
-                $this->success('Migration publishing cancelled.');
-
-                return self::SUCCESS;
-            }
+            return self::SUCCESS;
         }
 
-        $filename = date('Y_m_d_His').'_create_textify_activities_table.php';
+        $filename = date('Y_m_d_His').'_create_textify_table.php';
         File::copy($stubPath, database_path("migrations/{$filename}"));
 
         $this->success("Migration published: {$filename}");

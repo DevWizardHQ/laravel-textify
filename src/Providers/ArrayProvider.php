@@ -9,6 +9,8 @@ use DevWizard\Textify\DTOs\TextifyResponse;
 
 class ArrayProvider extends BaseProvider
 {
+    protected string $name = 'array';
+
     protected static array $messages = [];
 
     /**
@@ -16,7 +18,7 @@ class ArrayProvider extends BaseProvider
      */
     public function getName(): string
     {
-        return 'array';
+        return $this->name;
     }
 
     /**
@@ -49,7 +51,7 @@ class ArrayProvider extends BaseProvider
             'message' => $message->message,
             'metadata' => $message->metadata,
             'status' => 'sent',
-            'sent_at' => date('Y-m-d\TH:i:s\Z'),
+            'sent_at' => gmdate('Y-m-d\TH:i:s\Z'),
         ];
 
         static::$messages[] = $messageData;

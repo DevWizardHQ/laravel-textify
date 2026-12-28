@@ -8,6 +8,7 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 
 /**
  * Placeholder provider for when Vonage client is not installed
@@ -28,11 +29,11 @@ class NexmoPlaceholderProvider extends BaseProvider
         return [];
     }
 
-    protected function validateConfig(): void
+    protected function validateConfig(): void {}
+
+    protected function failureReasonFor(\Throwable $exception): FailureReason
     {
-        throw new TextifyException(
-            'Vonage client not found. Please install it using: composer require vonage/client'
-        );
+        return FailureReason::ProviderUnavailable;
     }
 
     protected function sendRequest(TextifyMessage $message): array
@@ -70,15 +71,11 @@ class NexmoPlaceholderProvider extends BaseProvider
 
     public function validatePhoneNumber(string $phoneNumber): bool
     {
-        throw new TextifyException(
-            'Vonage client not found. Please install it using: composer require vonage/client'
-        );
+        return true;
     }
 
     public function formatPhoneNumber(string $phoneNumber): string
     {
-        throw new TextifyException(
-            'Vonage client not found. Please install it using: composer require vonage/client'
-        );
+        return $phoneNumber;
     }
 }

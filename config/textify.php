@@ -10,7 +10,8 @@ return [
     |
     | This option controls the default SMS "provider" that will be used on
     | requests. You may set this to any of the providers defined in the
-    | "providers" array below.
+    | "providers" array below. Several providers ("mimsms,revesms" or an
+    | array) share the traffic.
     |
     | Supported: "log", "array", "dhorola", "bulksmsbd", "mimsms", "esms",
     | "revesms", "sasbulksms", "alphasms", "twilio", "nexmo",
@@ -24,15 +25,64 @@ return [
     | Fallback SMS Provider
     |--------------------------------------------------------------------------
     |
-    | This option controls the fallback SMS "provider" that will be used when
-    | the primary provider fails. Set to null to disable fallback.
+    | This option controls the reserve "providers", used when every "default"
+    | provider has failed. Set to null to disable fallback. Takes the same
+    | forms as "default".
     |
     */
 
     'fallback' => env('TEXTIFY_FALLBACK_PROVIDER'),
 
     // A timed-out request may already have been sent; falling back could deliver the SMS twice.
-    'fallback_on_timeout' => (bool) env('TEXTIFY_FALLBACK_ON_TIMEOUT', false),
+    'fallback_on_timeout' => env('TEXTIFY_FALLBACK_ON_TIMEOUT', false),
+
+    'fallback_on_server_error' => env('TEXTIFY_FALLBACK_ON_SERVER_ERROR', true),
+
+    /*
+    |--------------------------------------------------------------------------
+    | Routing
+    |--------------------------------------------------------------------------
+    |
+    | - strategy: round_robin | weighted | failover
+    | - weights: "mimsms:50,revesms:30" or ['mimsms' => 50, 'revesms' => 30]
+    | - strict_via: true makes via('x') use only x (and any fallback() call)
+    | - max_seconds: time limit for trying providers for one message
+    | - cache_store: null uses the app default
+    | - circuit_breaker: after "threshold" failures a provider is tried last
+    |   for "cooldown" seconds
+    |
+    */
+
+    'routing' => [
+        'strategy' => env('TEXTIFY_STRATEGY', 'round_robin'),
+        'weights' => env('TEXTIFY_WEIGHTS'),
+        'strict_via' => env('TEXTIFY_STRICT_VIA', false),
+        'max_seconds' => env('TEXTIFY_ROUTING_MAX_SECONDS', 55),
+        'cache_store' => env('TEXTIFY_CACHE_STORE'),
+        'circuit_breaker' => [
+            'enabled' => env('TEXTIFY_CIRCUIT_BREAKER', true),
+            'threshold' => env('TEXTIFY_CIRCUIT_BREAKER_THRESHOLD', 3),
+            'cooldown' => env('TEXTIFY_CIRCUIT_BREAKER_COOLDOWN', 60),
+        ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Sender (Masking) Names
+    |--------------------------------------------------------------------------
+    |
+    | A sender name listed here is translated per provider when passed to
+    | from(). "missing_sender" decides what happens when a provider has no
+    | entry: "default" uses the provider's own sender and logs a warning,
+    | "skip" tries the next.
+    |
+    */
+
+    'senders' => [
+        // 'acme' => ['mimsms' => 'ACME', 'bulksmsbd' => '8809612345678', 'revesms' => 'ACME BD'],
+    ],
+
+    'missing_sender' => env('TEXTIFY_MISSING_SENDER', 'default'),
 
     /*
     |--------------------------------------------------------------------------
@@ -60,7 +110,7 @@ return [
     |     // other configuration...
     | ],
     |
-    | See docs/CUSTOM_PROVIDERS.md for detailed instructions.
+    | See https://github.com/DevWizardHQ/laravel-textify/blob/main/README.md#custom-providers
     |
     */
 
@@ -81,17 +131,17 @@ return [
             'base_uri' => env('DHOROLA_BASE_URI', 'https://api.dhorolasms.net'),
             'timeout' => env('DHOROLA_TIMEOUT', 30),
             'connect_timeout' => env('DHOROLA_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('DHOROLA_VERIFY_SSL', false),
+            'verify_ssl' => env('DHOROLA_VERIFY_SSL', true),
         ],
 
         'bulksmsbd' => [
             'driver' => 'bulksmsbd',
             'api_key' => env('BULKSMSBD_API_KEY'),
             'sender_id' => env('BULKSMSBD_SENDER_ID'),
-            'base_uri' => env('BULKSMSBD_BASE_URI', 'http://bulksmsbd.net'),
+            'base_uri' => env('BULKSMSBD_BASE_URI', 'https://bulksmsbd.net'),
             'timeout' => env('BULKSMSBD_TIMEOUT', 30),
             'connect_timeout' => env('BULKSMSBD_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('BULKSMSBD_VERIFY_SSL', false),
+            'verify_ssl' => env('BULKSMSBD_VERIFY_SSL', true),
         ],
 
         'mimsms' => [
@@ -104,7 +154,7 @@ return [
             'base_uri' => env('MIMSMS_BASE_URI', 'https://api.mimsms.com'),
             'timeout' => env('MIMSMS_TIMEOUT', 30),
             'connect_timeout' => env('MIMSMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('MIMSMS_VERIFY_SSL', false),
+            'verify_ssl' => env('MIMSMS_VERIFY_SSL', true),
         ],
 
         'esms' => [
@@ -114,7 +164,7 @@ return [
             'base_uri' => env('ESMS_BASE_URI', 'https://login.esms.com.bd'),
             'timeout' => env('ESMS_TIMEOUT', 30),
             'connect_timeout' => env('ESMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('ESMS_VERIFY_SSL', false),
+            'verify_ssl' => env('ESMS_VERIFY_SSL', true),
         ],
 
         'revesms' => [
@@ -123,8 +173,8 @@ return [
             'secretkey' => env('REVESMS_SECRETKEY'),
             'client_id' => env('REVESMS_CLIENT_ID'),
             'sender_id' => env('REVESMS_SENDER_ID'),
-            'base_uri' => env('REVESMS_BASE_URI', 'http://apismpp.revesms.com'),
-            'balance_uri' => env('REVESMS_BALANCE_URI', 'http://apismpp.revesms.com'),
+            'base_uri' => env('REVESMS_BASE_URI', 'https://smpp.revesms.com:7790'),
+            'balance_uri' => env('REVESMS_BALANCE_URI', 'https://smpp.revesms.com'),
             'timeout' => env('REVESMS_TIMEOUT', 30),
             'connect_timeout' => env('REVESMS_CONNECT_TIMEOUT', 10),
             'verify_ssl' => env('REVESMS_VERIFY_SSL', true),
@@ -135,10 +185,10 @@ return [
             'apikey' => env('SASBULKSMS_APIKEY'),
             'secretkey' => env('SASBULKSMS_SECRETKEY'),
             'sender_id' => env('SASBULKSMS_SENDER_ID', '0'),
-            'base_uri' => env('SASBULKSMS_BASE_URI', 'http://sms.sasbulksms.com:3040'),
+            'base_uri' => env('SASBULKSMS_BASE_URI', 'https://sms.sasbulksms.com:3050'),
             'timeout' => env('SASBULKSMS_TIMEOUT', 30),
             'connect_timeout' => env('SASBULKSMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('SASBULKSMS_VERIFY_SSL', false),
+            'verify_ssl' => env('SASBULKSMS_VERIFY_SSL', true),
         ],
 
         'alphasms' => [
@@ -148,7 +198,7 @@ return [
             'base_uri' => env('ALPHASMS_BASE_URI', 'https://api.sms.net.bd'),
             'timeout' => env('ALPHASMS_TIMEOUT', 30),
             'connect_timeout' => env('ALPHASMS_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('ALPHASMS_VERIFY_SSL', false),
+            'verify_ssl' => env('ALPHASMS_VERIFY_SSL', true),
         ],
 
         // Global SMS Providers
@@ -158,6 +208,8 @@ return [
             'account_sid' => env('TWILIO_ACCOUNT_SID'),
             'auth_token' => env('TWILIO_AUTH_TOKEN'),
             'from' => env('TWILIO_FROM'),
+            'timeout' => env('TWILIO_TIMEOUT', 30),
+            'connect_timeout' => env('TWILIO_CONNECT_TIMEOUT', 10),
         ],
 
         'nexmo' => [
@@ -168,7 +220,7 @@ return [
             'client_ref' => env('NEXMO_CLIENT_REF'), // Optional: Custom reference for tracking
             'timeout' => env('NEXMO_TIMEOUT', 30),
             'connect_timeout' => env('NEXMO_CONNECT_TIMEOUT', 10),
-            'verify_ssl' => env('NEXMO_VERIFY_SSL', false),
+            'verify_ssl' => env('NEXMO_VERIFY_SSL', true),
         ],
     ],
 
@@ -204,13 +256,16 @@ return [
     | Configure logging for debugging SMS issues. This uses Laravel's logging system.
     | Activities (above) are for audit/reporting, logging is for debugging.
     |
+    | "enabled" false silences the per-message logs; configuration and routing
+    | warnings are still logged. "log_channel" null uses the app default.
+    |
     */
 
     'logging' => [
         'enabled' => env('TEXTIFY_LOGGING_ENABLED', true),
         'log_successful' => env('TEXTIFY_LOG_SUCCESSFUL', false),
         'log_failed' => env('TEXTIFY_LOG_FAILED', true),
-        'log_channel' => env('TEXTIFY_LOG_CHANNEL', 'stack'),
+        'log_channel' => env('TEXTIFY_LOG_CHANNEL'),
     ],
 
     /*

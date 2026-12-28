@@ -15,10 +15,8 @@ class SasBulkSmsProvider extends ReveSmsProvider
     protected function getClientConfig(): array
     {
         return [
-            'base_uri' => $this->config['base_uri'] ?? 'http://sms.sasbulksms.com:3040',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'connect_timeout' => $this->config['connect_timeout'] ?? 10,
-            'verify' => $this->config['verify_ssl'] ?? false,
+            ...parent::getClientConfig(),
+            'base_uri' => $this->config['base_uri'] ?? 'https://sms.sasbulksms.com:3050',
         ];
     }
 

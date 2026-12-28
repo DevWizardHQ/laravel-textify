@@ -8,8 +8,18 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
+use GuzzleHttp\HandlerStack;
+use Psr\Http\Message\RequestInterface;
+use Psr\Http\Message\ResponseInterface;
 use Vonage\Client;
 use Vonage\Client\Credentials\Basic;
+use Vonage\Client\Exception\Request;
+use Vonage\Client\Exception\RequestException;
+use Vonage\Client\Exception\Server;
+use Vonage\Client\Exception\ServerException;
+use Vonage\Client\Exception\ThrottleException;
 use Vonage\SMS\Message\SMS;
 
 class NexmoProvider extends BaseProvider
@@ -51,10 +61,95 @@ class NexmoProvider extends BaseProvider
         try {
             // Use Basic authentication with API Key and Secret
             $basic = new Basic($this->config['api_key'], $this->config['api_secret']);
-            $this->vonageClient = new Client($basic);
+            $this->vonageClient = new Client($basic, [], $this->buildHttpClient());
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to initialize Vonage client: '.$e->getMessage());
+            throw new TextifyException('Failed to initialize Vonage client: '.SafeLog::redact($e->getMessage()));
         }
+    }
+
+    private function buildHttpClient(): \GuzzleHttp\Client
+    {
+        $stack = HandlerStack::create();
+
+        // The Vonage SDK ignores HTTP error statuses, and PSR-18 sendRequest() turns http_errors off.
+        $stack->push(fn (callable $handler) => fn (RequestInterface $request, array $options) => $handler($request, $options)->then(
+            fn (ResponseInterface $response) => $response->getStatusCode() >= 400
+                ? throw \GuzzleHttp\Exception\RequestException::create($request, $response)
+                : $this->refuseThrottled($response)
+        ));
+
+        return new \GuzzleHttp\Client([
+            'handler' => $stack,
+            'timeout' => $this->timeoutSetting('timeout', 30),
+            'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
+        ]);
+    }
+
+    // SMS\Client::send() resends a throttled SMS without limit, so the reply must not reach the SDK.
+    private function refuseThrottled(ResponseInterface $response): ResponseInterface
+    {
+        $reply = json_decode((string) $response->getBody(), true);
+        $response->getBody()->rewind();
+
+        foreach (is_array($reply) && is_array($reply['messages'] ?? null) ? $reply['messages'] : [] as $part) {
+            $status = (string) ($part['status'] ?? '0');
+
+            if ($status === '1') {
+                $exception = new RequestException((string) ($part['error-text'] ?? 'Throttled'), 1);
+                $exception->setEntity($reply);
+
+                throw $exception;
+            }
+
+            if ($status !== '0') {
+                break;
+            }
+        }
+
+        return $response;
+    }
+
+    protected function failureReasonFor(\Throwable $exception): FailureReason
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($this->hasAcceptedPart($current)) {
+                return FailureReason::Unconfirmed;
+            }
+
+            if ($current instanceof ThrottleException) {
+                return FailureReason::RateLimitExceeded;
+            }
+
+            if ($current instanceof ServerException || $current instanceof Server) {
+                return FailureReason::ServerError;
+            }
+
+            if (($current instanceof RequestException || $current instanceof Request) && $current->getCode() !== 0) {
+                return match ((int) $current->getCode()) {
+                    1 => FailureReason::RateLimitExceeded,
+                    4 => FailureReason::AuthenticationFailed,
+                    9 => FailureReason::InsufficientBalance,
+                    15 => FailureReason::SenderRejected,
+                    default => FailureReason::ProviderError,
+                };
+            }
+        }
+
+        return parent::failureReasonFor($exception);
+    }
+
+    private function hasAcceptedPart(\Throwable $exception): bool
+    {
+        $entity = method_exists($exception, 'getEntity') ? $exception->getEntity() : null;
+        $parts = is_array($entity) ? ($entity['messages'] ?? null) : null;
+
+        foreach (is_array($parts) ? $parts : [] as $part) {
+            if (is_array($part) && in_array($part['status'] ?? null, [0, '0'], true)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     protected function sendRequest(TextifyMessage $message): array
@@ -63,7 +158,8 @@ class NexmoProvider extends BaseProvider
             $sms = new SMS(
                 $message->getTo(),
                 $message->getFrom() ?: $this->config['from'],
-                $message->getMessage()
+                $message->getMessage(),
+                $this->messageType($message->getMessage())
             );
 
             // Add optional client reference if configured
@@ -74,21 +170,34 @@ class NexmoProvider extends BaseProvider
             // Send the SMS
             $collection = $this->vonageClient->sms()->send($sms);
 
-            // Get the first message from the collection
+            $price = 0.0;
+
+            foreach ($collection as $part) {
+                $price += (float) $part->getMessagePrice();
+            }
+
+            $collection->rewind();
             $response = $collection->current();
 
             return [
                 'message_id' => $response->getMessageId(),
                 'status' => $response->getStatus(),
                 'remaining_balance' => $response->getRemainingBalance(),
-                'message_price' => $response->getMessagePrice(),
+                'message_price' => round($price, 8),
                 'network' => $response->getNetwork(),
                 'to' => $response->getTo(),
                 'message_count' => count($collection), // Total message parts
             ];
         } catch (\Exception $e) {
-            throw new TextifyException('Vonage SMS sending failed: '.$e->getMessage());
+            throw new TextifyException('Vonage SMS sending failed: '.SafeLog::redact($e->getMessage()), previous: $e);
         }
+    }
+
+    private function messageType(string $text): string
+    {
+        $isGsm7 = method_exists(SMS::class, 'isGsm7') ? SMS::isGsm7($text) : preg_match('/[^\r\n\x20-\x7E]/', $text) === 0;
+
+        return $isGsm7 ? 'text' : 'unicode';
     }
 
     protected function parseResponse(array $response): TextifyResponse
@@ -96,7 +205,7 @@ class NexmoProvider extends BaseProvider
         // Check for successful response with message_id
         if (isset($response['message_id'])) {
             $status = match ((int) $response['status']) {
-                0 => 'delivered',
+                0 => 'sent',
                 1 => 'queued',
                 2 => 'failed',
                 3 => 'failed',
@@ -155,14 +264,14 @@ class NexmoProvider extends BaseProvider
 
             return (float) $response->getBalance();
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to retrieve Vonage account balance: '.$e->getMessage());
+            throw new TextifyException('Failed to retrieve Vonage account balance: '.SafeLog::redact($e->getMessage()));
         }
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool
     {
         // Global providers expect international format with + prefix
-        return preg_match('/^\+[1-9]\d{6,14}$/', $phoneNumber) === 1;
+        return preg_match('/^\+[1-9]\d{6,14}$/', preg_replace('/[\s\-().]+/', '', $phoneNumber)) === 1;
     }
 
     public function formatPhoneNumber(string $phoneNumber): string

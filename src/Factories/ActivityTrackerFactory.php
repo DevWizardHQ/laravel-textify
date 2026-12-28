@@ -12,9 +12,9 @@ use InvalidArgumentException;
 
 class ActivityTrackerFactory
 {
-    public static function create(string $driver): ActivityTrackerInterface
+    public static function create(?string $driver): ActivityTrackerInterface
     {
-        return match ($driver) {
+        return match ($driver ?? 'null') {
             'database' => new DatabaseActivityTracker,
             'file' => new FileActivityTracker,
             'null' => new NullActivityTracker,

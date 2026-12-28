@@ -6,11 +6,15 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 use GuzzleHttp\Exception\GuzzleException;
 
 class EsmsProvider extends BaseProvider
 {
+    use ReadsRejectionText;
+
     protected string $name = 'esms';
 
     protected array $supportedCountries = ['BD'];
@@ -18,9 +22,8 @@ class EsmsProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'https://login.esms.com.bd',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
         ];
     }
 
@@ -51,16 +54,18 @@ class EsmsProvider extends BaseProvider
             ],
         ]);
 
-        return json_decode($response->getBody()->getContents(), true);
+        return $this->decodeReply($response->getBody()->getContents());
     }
 
     protected function parseResponse(array $response): TextifyResponse
     {
         if (isset($response['status']) && $response['status'] === 'success') {
             return TextifyResponse::success(
-                messageId: $response['data']['message_id'] ?? $response['data']['uid'] ?? uniqid('esms_'),
+                messageId: $this->replyString($response['data']['message_id'] ?? null)
+                    ?? $this->replyString($response['data']['uid'] ?? null)
+                    ?? uniqid('esms_'),
                 status: 'sent',
-                cost: $response['data']['cost'] ?? null,
+                cost: is_numeric($response['data']['cost'] ?? null) ? (float) $response['data']['cost'] : null,
                 rawResponse: [
                     'provider' => $this->name,
                     'response' => $response,
@@ -69,13 +74,33 @@ class EsmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: $response['error_code'] ?? 'unknown',
-            errorMessage: $response['message'] ?? 'Unknown error occurred',
+            errorCode: $this->replyString($response['error_code'] ?? null) ?? 'unknown',
+            errorMessage: $this->replyString($response['message'] ?? null) ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,
-            ]
+            ],
+            failureReason: $this->rejectionReason($response)?->value
         );
+    }
+
+    private function rejectionReason(array $response): ?FailureReason
+    {
+        if (($response['status'] ?? null) !== 'error') {
+            return null;
+        }
+
+        $text = $this->replyString($response['message'] ?? null) ?? '';
+
+        $server = $this->serverFailure($this->replyString($response['error_code'] ?? null), $text);
+
+        return match (true) {
+            $this->saysStatusUnknown($text) => null,
+            $server !== null => $server,
+            preg_match('/^\W*(unauthenticated|unauthori[sz]ed)\W*$/i', $text) === 1 => FailureReason::AuthenticationFailed,
+            $this->saysBalanceShortage($text) => FailureReason::InsufficientBalance,
+            default => FailureReason::ProviderError,
+        };
     }
 
     public function getName(): string
@@ -96,7 +121,7 @@ class EsmsProvider extends BaseProvider
             $body = json_decode($response->getBody()->getContents(), true);
 
             if ($response->getStatusCode() === 200 && isset($body['status']) && $body['status'] === 'success') {
-                return $body['data']['status'] ?? 'unknown';
+                return $this->replyString($body['data']['status'] ?? null) ?? 'unknown';
             }
 
             return 'unknown';
@@ -107,9 +132,7 @@ class EsmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        // eSMS API documentation doesn't specify a balance endpoint
-        // Return 0.0 as balance checking is not available
-        return 0.0;
+        throw new TextifyException('eSMS does not support a balance check', 0, null, $this->name);
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool
@@ -134,8 +157,7 @@ class EsmsProvider extends BaseProvider
             return $phoneNumber; // Already in correct format
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
             return '0'.$phoneNumber;
         }
 

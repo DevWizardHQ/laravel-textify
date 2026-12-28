@@ -8,6 +8,7 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 
 class TwilioPlaceholderProvider extends BaseProvider
 {
@@ -26,6 +27,11 @@ class TwilioPlaceholderProvider extends BaseProvider
     protected function validateConfig(): void
     {
         // No validation needed for placeholder
+    }
+
+    protected function failureReasonFor(\Throwable $exception): FailureReason
+    {
+        return FailureReason::ProviderUnavailable;
     }
 
     protected function sendRequest(TextifyMessage $message): array
@@ -63,8 +69,7 @@ class TwilioPlaceholderProvider extends BaseProvider
 
     public function validatePhoneNumber(string $phoneNumber): bool
     {
-        // Basic validation even without SDK
-        return preg_match('/^\+[1-9]\d{6,14}$/', $phoneNumber) === 1;
+        return true;
     }
 
     public function formatPhoneNumber(string $phoneNumber): string

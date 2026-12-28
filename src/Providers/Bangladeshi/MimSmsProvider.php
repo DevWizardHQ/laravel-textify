@@ -7,10 +7,12 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
-use GuzzleHttp\Exception\GuzzleException;
+use DevWizard\Textify\Routing\FailureReason;
 
 class MimSmsProvider extends BaseProvider
 {
+    use ReadsRejectionText;
+
     protected string $name = 'mimsms';
 
     protected array $supportedCountries = ['BD'];
@@ -18,9 +20,8 @@ class MimSmsProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'https://api.mimsms.com',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
         ];
     }
 
@@ -40,7 +41,7 @@ class MimSmsProvider extends BaseProvider
             'UserName' => $this->config['username'],
             'Apikey' => $this->config['apikey'],
             'MobileNumber' => $this->formatPhoneNumber($message->getTo()),
-            'SenderName' => $message->getFrom() ?? $this->config['sender_id'] ?? 'MiMSMS',
+            'SenderName' => $message->getFrom() ?? (filled($this->config['sender_id'] ?? null) ? $this->config['sender_id'] : 'MiMSMS'),
             'TransactionType' => $this->config['transaction_type'] ?? 'T', // T=Transactional, P=Promotional, D=Dynamic
             'Message' => $message->getMessage(),
         ];
@@ -59,17 +60,17 @@ class MimSmsProvider extends BaseProvider
             ],
         ]);
 
-        return json_decode($response->getBody()->getContents(), true);
+        return $this->decodeReply($response->getBody()->getContents());
     }
 
     protected function parseResponse(array $response): TextifyResponse
     {
         if (
-            isset($response['statusCode']) && $response['statusCode'] === '200' &&
+            $this->replyString($response['statusCode'] ?? null) === '200' &&
             isset($response['status']) && $response['status'] === 'Success'
         ) {
             return TextifyResponse::success(
-                messageId: $response['trxnId'] ?? uniqid('mimsms_'),
+                messageId: $this->replyString($response['trxnId'] ?? null) ?? uniqid('mimsms_'),
                 status: 'sent',
                 cost: null, // MiMSMS doesn't return cost in response
                 rawResponse: [
@@ -80,13 +81,41 @@ class MimSmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: $response['statusCode'] ?? 'unknown',
-            errorMessage: $response['responseResult'] ?? $response['status'] ?? 'Unknown error occurred',
+            errorCode: $this->replyString($response['statusCode'] ?? null) ?? 'unknown',
+            errorMessage: $this->replyString($response['responseResult'] ?? null)
+                ?? $this->replyString($response['status'] ?? null)
+                ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,
-            ]
+            ],
+            failureReason: $this->rejectionReason($response)?->value
         );
+    }
+
+    private function rejectionReason(array $response): ?FailureReason
+    {
+        $code = $this->replyString($response['statusCode'] ?? null);
+
+        if (! is_numeric($code) || $code === '200' || ! in_array($response['status'] ?? null, ['Failed', 'Unauthorized'], true)) {
+            return null;
+        }
+
+        $text = $this->replyString($response['responseResult'] ?? null) ?? '';
+
+        $server = $this->serverFailure($code, $text);
+
+        return match (true) {
+            $this->saysStatusUnknown($text) => null,
+            $server !== null => $server,
+            $code === '401' => FailureReason::AuthenticationFailed,
+            $this->saysBalanceShortage($text) => FailureReason::InsufficientBalance,
+            preg_match('/\bsender/i', $text) === 1 => FailureReason::SenderRejected,
+            preg_match('/invalid\b.*\bmobile|mobile\b.*\binvalid/i', $text) === 1 => FailureReason::InvalidPhoneNumber,
+            preg_match('/\bip\b/i', $text) === 1,
+            preg_match('/white-?list/i', $text) === 1 && preg_match('/\b(domain|server)\b/i', $text) === 1 => FailureReason::AuthenticationFailed,
+            default => FailureReason::ProviderError,
+        };
     }
 
     public function getName(): string
@@ -103,33 +132,23 @@ class MimSmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        try {
-            $payload = [
+        $body = json_decode($this->balanceReply(fn () => $this->client->post('/api/SmsSending/balanceCheck', [
+            'json' => [
                 'UserName' => $this->config['username'],
                 'Apikey' => $this->config['apikey'],
-            ];
+            ],
+            'headers' => [
+                'Content-Type' => 'application/json',
+            ],
+        ])), true);
 
-            $response = $this->client->post('/api/SmsSending/balanceCheck', [
-                'json' => $payload,
-                'headers' => [
-                    'Content-Type' => 'application/json',
-                ],
-            ]);
+        $result = $this->replyString($body['responseResult'] ?? null);
 
-            $body = json_decode($response->getBody()->getContents(), true);
-
-            if (
-                $response->getStatusCode() === 200 &&
-                isset($body['statusCode']) && $body['statusCode'] === '200' &&
-                isset($body['responseResult'])
-            ) {
-                return (float) $body['responseResult'];
-            }
-
-            return 0.0;
-        } catch (GuzzleException $e) {
-            return 0.0;
+        if ($this->replyString($body['statusCode'] ?? null) !== '200' || ! is_numeric($result)) {
+            throw $this->balanceError($result);
         }
+
+        return (float) $result;
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool
@@ -155,9 +174,8 @@ class MimSmsProvider extends BaseProvider
             return '880'.substr($phoneNumber, 1); // Convert 01XXXXXXXXX to 8801XXXXXXXXX (remove the 0, add 880)
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
-            return '880'.$phoneNumber; // Convert 1XXXXXXXXX to 8801XXXXXXXXX
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
+            return '880'.$phoneNumber;
         }
 
         return $phoneNumber;

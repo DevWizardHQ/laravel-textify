@@ -10,12 +10,14 @@ use Illuminate\Support\Facades\Log;
 
 class LogProvider extends BaseProvider
 {
+    protected string $name = 'log';
+
     /**
      * {@inheritdoc}
      */
     public function getName(): string
     {
-        return 'log';
+        return $this->name;
     }
 
     /**
@@ -39,7 +41,7 @@ class LogProvider extends BaseProvider
      */
     protected function sendRequest(TextifyMessage $message): array
     {
-        $channel = $this->config['channel'] ?? 'single';
+        $channel = ($this->config['channel'] ?? null) ?: 'single';
 
         Log::channel($channel)->info('SMS would be sent', [
             'to' => $message->to,

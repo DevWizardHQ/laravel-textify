@@ -7,8 +7,10 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
-use GuzzleHttp\Client;
+use DevWizard\Textify\Routing\FailureReason;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\UriResolver;
+use GuzzleHttp\Psr7\Utils;
 
 class ReveSmsProvider extends BaseProvider
 {
@@ -22,8 +24,7 @@ class ReveSmsProvider extends BaseProvider
     {
         return [
             ...parent::getClientConfig(),
-            'base_uri' => $this->config['base_uri'] ?? 'http://apismpp.revesms.com',
-            'verify' => $this->config['verify_ssl'] ?? true,
+            'base_uri' => $this->config['base_uri'] ?? 'https://smpp.revesms.com:7790',
         ];
     }
 
@@ -37,12 +38,26 @@ class ReveSmsProvider extends BaseProvider
         $this->ensureConfigKeys();
     }
 
+    protected function errorReasons(): array
+    {
+        return [
+            '1' => FailureReason::ProviderError,
+            '108' => FailureReason::AuthenticationFailed,
+            '109' => FailureReason::AuthenticationFailed,
+            '-42' => FailureReason::AuthenticationFailed,
+            '-1' => FailureReason::AuthenticationFailed,
+            '-59' => FailureReason::AuthenticationFailed,
+            '101' => FailureReason::ServerError,
+            '114' => FailureReason::InvalidMessageContent,
+        ];
+    }
+
     protected function sendRequest(TextifyMessage $message): array
     {
         $params = [
             'apikey' => $this->config['apikey'],
             'secretkey' => $this->config['secretkey'],
-            'callerID' => $message->getFrom() ?? $this->config['sender_id'] ?? $this->defaultCallerId,
+            'callerID' => $message->getFrom() ?? (filled($this->config['sender_id'] ?? null) ? $this->config['sender_id'] : $this->defaultCallerId),
             'toUser' => $this->formatPhoneNumber($message->getTo()),
             'messageContent' => $message->getMessage(),
         ];
@@ -51,15 +66,17 @@ class ReveSmsProvider extends BaseProvider
             'form_params' => $params,
         ]);
 
-        return json_decode($response->getBody()->getContents(), true);
+        return $this->decodeReply($response->getBody()->getContents());
     }
 
     protected function parseResponse(array $response): TextifyResponse
     {
         // REVE SMS returns Status "0" for success
-        if (isset($response['Status']) && $response['Status'] === '0') {
+        $status = $this->replyString($response['Status'] ?? null);
+
+        if ($status === '0') {
             return TextifyResponse::success(
-                messageId: $response['Message_ID'] ?? uniqid($this->name.'_'),
+                messageId: $this->replyString($response['Message_ID'] ?? null) ?? uniqid($this->name.'_'),
                 status: 'sent',
                 cost: null, // REVE SMS doesn't return cost in response
                 rawResponse: [
@@ -81,8 +98,11 @@ class ReveSmsProvider extends BaseProvider
             '-59' => 'IP not allowed (ask the provider to whitelist your server IP)',
         ];
 
-        $errorCode = $response['Status'] ?? 'unknown';
-        $errorMessage = $errorMessages[$errorCode] ?? $response['StatusDescription'] ?? $response['Text'] ?? 'Unknown error occurred';
+        $errorCode = $status ?? 'unknown';
+        $errorMessage = $errorMessages[$errorCode]
+            ?? $this->replyString($response['StatusDescription'] ?? null)
+            ?? $this->replyString($response['Text'] ?? null)
+            ?? 'Unknown error occurred';
 
         return TextifyResponse::failed(
             errorCode: $errorCode,
@@ -119,14 +139,10 @@ class ReveSmsProvider extends BaseProvider
                     '2' => 'pending',
                     '4' => 'sent',
                     '1' => 'failed',
-                    '109' => 'failed',
-                    '108' => 'failed',
                     '114' => 'failed',
-                    '101' => 'failed',
-                    '-42' => 'failed',
                 ];
 
-                return $statusMap[$body['Status']] ?? 'unknown';
+                return $statusMap[$this->replyString($body['Status']) ?? ''] ?? 'unknown';
             }
 
             return 'unknown';
@@ -137,46 +153,22 @@ class ReveSmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        try {
-            // Get balance URI from config or use default
-            $balanceUri = $this->config['balance_uri'] ?? 'http://apismpp.revesms.com';
+        $uri = UriResolver::resolve(
+            Utils::uriFor(($this->config['balance_uri'] ?? null) ?: 'https://smpp.revesms.com'),
+            Utils::uriFor('/sms/smsConfiguration/smsClientBalance.jsp')
+        );
 
-            // Create a separate client for balance API if needed
-            $balanceClient = new Client([
-                ...$this->getClientConfig(),
-                'base_uri' => $balanceUri,
-            ]);
+        $balance = trim($this->balanceReply(fn () => $this->client->get($uri, [
+            'query' => [
+                'client' => $this->config['client_id'],
+            ],
+        ])));
 
-            $response = $balanceClient->get('/sms/smsConfiguration/smsClientBalance.jsp', [
-                'query' => [
-                    'client' => $this->config['client_id'],
-                ],
-            ]);
-
-            $responseBody = $response->getBody()->getContents();
-
-            // REVE SMS balance API returns plain text with the balance amount
-            // The response is typically just the balance number
-            if ($response->getStatusCode() === 200) {
-                $balance = trim($responseBody);
-
-                // Check if the response is numeric
-                if (is_numeric($balance)) {
-                    return (float) $balance;
-                }
-
-                // If response contains text, try to extract number
-                if (preg_match('/[\d.]+/', $balance, $matches)) {
-                    return (float) $matches[0];
-                }
-            }
-
-            return 0.0;
-        } catch (GuzzleException $e) {
-            // Return 0.0 on error - the actual error handling should be done
-            // by the calling code if needed
-            return 0.0;
+        if (! is_numeric($balance)) {
+            throw $this->balanceError();
         }
+
+        return (float) $balance;
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool
@@ -201,8 +193,7 @@ class ReveSmsProvider extends BaseProvider
             return $phoneNumber; // Already in correct format
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
             return '0'.$phoneNumber;
         }
 

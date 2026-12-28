@@ -13,12 +13,11 @@ use DevWizard\Textify\Events\TextifySending;
 use DevWizard\Textify\Events\TextifySent;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Factories\ActivityTrackerFactory;
+use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\Flag;
+use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\Client;
-use GuzzleHttp\Exception\BadResponseException;
-use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Exception\ServerException;
-use GuzzleHttp\Exception\TransferException;
-use Illuminate\Support\Facades\Log;
+use Psr\Http\Message\ResponseInterface;
 
 /**
  * BaseProvider - Abstract base class for all SMS providers
@@ -88,7 +87,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         $enabled = config('textify.activity_tracking.enabled', true);
         $driver = config('textify.activity_tracking.driver', 'database');
 
-        if (! $enabled) {
+        if (! Flag::cast($enabled, true)) {
             $driver = 'null';
         }
 
@@ -101,10 +100,28 @@ abstract class BaseProvider implements TextifyProviderInterface
     protected function getClientConfig(): array
     {
         return [
-            'timeout' => $this->config['timeout'] ?? 30,
-            'connect_timeout' => $this->config['connect_timeout'] ?? 10,
-            'verify' => $this->config['verify_ssl'] ?? false,
+            'timeout' => $this->timeoutSetting('timeout', 30),
+            'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
+            'verify' => $this->verifySetting(),
         ];
+    }
+
+    protected function timeoutSetting(string $key, int $default): int|float
+    {
+        $value = $this->config[$key] ?? null;
+
+        return is_numeric($value) ? $value + 0 : $default;
+    }
+
+    protected function verifySetting(): bool|string
+    {
+        $value = $this->config['verify_ssl'] ?? null;
+
+        if ($value === null || (is_string($value) && trim($value) === '') || (is_float($value) && is_nan($value))) {
+            return true;
+        }
+
+        return filter_var($value, FILTER_VALIDATE_BOOL, FILTER_NULL_ON_FAILURE) ?? (is_string($value) ? $value : true);
     }
 
     /**
@@ -127,6 +144,9 @@ abstract class BaseProvider implements TextifyProviderInterface
      */
     public function send(TextifyMessage $message): TextifyResponse
     {
+        $response = null;
+        $formattedMessage = $message;
+
         try {
             // Validate phone number
             if (! $this->validatePhoneNumber($message->to)) {
@@ -154,14 +174,14 @@ abstract class BaseProvider implements TextifyProviderInterface
             );
 
             // Dispatch sending event
-            event(new TextifySending($formattedMessage, $this->getName()));
+            $this->emit(new TextifySending($formattedMessage, $this->getName()));
 
             // Track sending attempt
             $this->activityTracker->trackSending($formattedMessage, $this->getName());
 
             // Log for debugging (if enabled)
-            if (config('textify.logging.enabled', true)) {
-                Log::info('Textify sending attempt', [
+            if (Flag::on('textify.logging.enabled')) {
+                SafeLog::write('info', 'Textify sending attempt', [
                     'provider' => $this->getName(),
                     'to' => $formattedMessage->getTo(),
                     'message_id' => $formattedMessage->getId(),
@@ -178,20 +198,26 @@ abstract class BaseProvider implements TextifyProviderInterface
             if ($response->isSuccessful()) {
                 $this->activityTracker->trackSent($formattedMessage, $response, $this->getName());
 
-                if (config('textify.logging.log_successful', true)) {
-                    Log::info('Textify sent successfully', [
+                if (Flag::on('textify.logging.enabled') && Flag::cast(config('textify.logging.log_successful', true), true)) {
+                    SafeLog::write('info', 'Textify sent successfully', [
                         'provider' => $this->getName(),
                         'message_id' => $formattedMessage->getId(),
                         'provider_message_id' => $response->getMessageId(),
                     ]);
                 }
 
-                event(new TextifySent($formattedMessage, $response, $this->getName()));
+                $this->emit(new TextifySent($formattedMessage, $response, $this->getName()));
             } else {
+                $response = $this->withResolvedReason($response);
+
+                if (($error = $response->getErrorMessage()) !== null) {
+                    $response = $response->withErrorMessage(SafeLog::redact($error, $message->message));
+                }
+
                 $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName());
 
-                if (config('textify.logging.log_failed', true)) {
-                    Log::error('Textify sending failed', [
+                if (Flag::on('textify.logging.enabled') && Flag::cast(config('textify.logging.log_failed', true), true)) {
+                    SafeLog::write('error', 'Textify sending failed', [
                         'provider' => $this->getName(),
                         'message_id' => $formattedMessage->getId(),
                         'error_code' => $response->getErrorCode(),
@@ -199,30 +225,60 @@ abstract class BaseProvider implements TextifyProviderInterface
                     ]);
                 }
 
-                event(new TextifyFailed($formattedMessage, $response, $this->getName()));
+                $this->emit(new TextifyFailed($formattedMessage, $response, $this->getName()));
             }
 
             return $response;
         } catch (\Throwable $e) {
+            if ($response !== null) {
+                SafeLog::write('error', 'Textify failed after the provider replied', [
+                    'provider' => $this->getName(),
+                    'provider_message_id' => $response->getMessageId(),
+                    'error' => SafeLog::redact($e->getMessage(), $message->message),
+                ]);
+
+                return $response;
+            }
+
             $response = TextifyResponse::failed(
-                errorMessage: $e->getMessage(),
-                errorCode: $this->classifySendException($e)
+                errorMessage: SafeLog::redact($e->getMessage(), $message->message),
+                errorCode: $this->classifySendException($e),
+                failureReason: $this->failureReasonFor($e)->value
             );
 
             // Track failed activity
-            $this->activityTracker->trackFailed($message, $response, $this->getName());
+            $this->reportSafely(fn () => $this->activityTracker->trackFailed($formattedMessage, $response, $this->getName()), $message->message);
 
-            // Log exception for debugging
-            Log::error('Textify sending failed with exception', [
-                'provider' => $this->getName(),
-                'to' => $message->to,
-                'error' => $e->getMessage(),
-                'trace' => $e->getTraceAsString(),
-            ]);
+            if (Flag::on('textify.logging.enabled')) {
+                SafeLog::write('error', 'Textify sending failed with exception', [
+                    'provider' => $this->getName(),
+                    'to' => $message->to,
+                    'error' => SafeLog::redact($e->getMessage(), $message->message),
+                ]);
+            }
 
-            event(new TextifyFailed($message, $response, $this->getName(), $e));
+            $this->reportSafely(fn () => $this->emit(new TextifyFailed($formattedMessage, $response, $this->getName(), $e)), $message->message);
 
             return $response;
+        }
+    }
+
+    private function emit(object $event): void
+    {
+        if (Flag::on('textify.events.enabled')) {
+            event($event);
+        }
+    }
+
+    private function reportSafely(\Closure $report, string $smsText): void
+    {
+        try {
+            $report();
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Textify could not report a failed SMS', [
+                'provider' => $this->getName(),
+                'error' => SafeLog::redact($e->getMessage(), $smsText),
+            ]);
         }
     }
 
@@ -231,47 +287,66 @@ abstract class BaseProvider implements TextifyProviderInterface
      */
     protected function classifySendException(\Throwable $exception): string
     {
-        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
-            if ($current instanceof ServerException) {
-                return $current->getResponse()->getStatusCode() === 504
-                    ? TextifyResponse::ERROR_TIMEOUT
-                    : TextifyResponse::ERROR_SERVER_ERROR;
-            }
+        return $this->failureReasonFor($exception)->errorCode();
+    }
 
-            if ($current instanceof BadResponseException) {
-                return TextifyResponse::ERROR_PROVIDER_ERROR;
-            }
-
-            if ($current instanceof ConnectException) {
-                return $this->isTransferTimeout($current->getMessage())
-                    ? TextifyResponse::ERROR_TIMEOUT
-                    : TextifyResponse::ERROR_CONNECTION_FAILED;
-            }
-
-            if ($current instanceof TransferException) {
-                return TextifyResponse::ERROR_TIMEOUT;
-            }
-        }
-
-        return TextifyResponse::ERROR_PROVIDER_ERROR;
+    protected function failureReasonFor(\Throwable $exception): FailureReason
+    {
+        return FailureReason::fromThrowable($exception);
     }
 
     /**
-     * Guzzle 7 reports every cURL timeout (errno 28) as ConnectException; only connect-phase ones are safe.
+     * @return array<int|string, FailureReason> native code => reason
      */
-    private function isTransferTimeout(string $message): bool
+    protected function errorReasons(): array
     {
-        if (! str_contains($message, 'cURL error 28')) {
-            return false;
+        return [];
+    }
+
+    /** @param \Closure(): ResponseInterface $request */
+    protected function balanceReply(\Closure $request): string
+    {
+        try {
+            return $request()->getBody()->getContents();
+        } catch (\Exception $e) {
+            throw $this->balanceError($e->getMessage());
+        }
+    }
+
+    protected function balanceError(?string $reason = null): TextifyException
+    {
+        $reason = SafeLog::redact($reason ?? 'the reply could not be read');
+
+        return new TextifyException("Could not get the {$this->getName()} balance: {$reason}", 0, null, $this->getName());
+    }
+
+    protected function decodeReply(string $body): array
+    {
+        $decoded = json_decode($body, true);
+
+        if (! is_array($decoded)) {
+            throw new \UnexpectedValueException('Provider reply is not a JSON array or object');
         }
 
-        foreach (['Connection timed out', 'Connection timeout', 'Connection time-out', 'Resolving timed out', 'name lookup timed out', 'Proxy CONNECT aborted due to timeout'] as $connectPhase) {
-            if (stripos($message, $connectPhase) !== false) {
-                return false;
-            }
-        }
+        return $decoded;
+    }
 
-        return true;
+    protected function replyString(mixed $value): ?string
+    {
+        return is_scalar($value) ? (string) $value : null;
+    }
+
+    private function withResolvedReason(TextifyResponse $response): TextifyResponse
+    {
+        $code = $response->getErrorCode() ?? '';
+
+        $override = $this->config['error_codes'][$code] ?? null;
+
+        $reason = (is_string($override) ? FailureReason::tryFrom($override)?->value : null)
+            ?? $response->getFailureReason()
+            ?? ($this->errorReasons()[$code]->value ?? null);
+
+        return $response->withFailureReason($reason);
     }
 
     /**
@@ -322,6 +397,7 @@ abstract class BaseProvider implements TextifyProviderInterface
     {
         $this->config = array_merge($this->config, $config);
         $this->validateConfig();
+        $this->client = new Client($this->getClientConfig());
     }
 
     /**
@@ -363,14 +439,14 @@ abstract class BaseProvider implements TextifyProviderInterface
     protected function validateMessageContent(string $message): array
     {
         // Use Laravel-style validation config structure
-        $required = config('textify.validation.message.required', true);
+        $required = Flag::cast(config('textify.validation.message.required', true), true);
         $minLength = (int) config('textify.validation.message.min', 1);
         $maxLength = config('textify.validation.message.max', null);
 
         $trimmedMessage = trim($message);
 
         // Check if message is required but empty
-        if ($required && empty($trimmedMessage)) {
+        if ($required && $trimmedMessage === '') {
             return [
                 'valid' => false,
                 'error' => 'The message field is required.',
@@ -378,12 +454,12 @@ abstract class BaseProvider implements TextifyProviderInterface
         }
 
         // Skip length validation if message is empty and not required
-        if (! $required && empty($trimmedMessage)) {
+        if (! $required && $trimmedMessage === '') {
             return ['valid' => true];
         }
 
         // Check minimum length (combines empty check with min length)
-        if (strlen($trimmedMessage) < $minLength) {
+        if (mb_strlen($trimmedMessage) < $minLength) {
             return [
                 'valid' => false,
                 'error' => sprintf('The message must be at least %d characters.', $minLength),
@@ -391,7 +467,7 @@ abstract class BaseProvider implements TextifyProviderInterface
         }
 
         // Check maximum length if specified
-        if ($maxLength !== null && strlen($trimmedMessage) > $maxLength) {
+        if (is_numeric($maxLength) && mb_strlen($trimmedMessage) > $maxLength) {
             return [
                 'valid' => false,
                 'error' => sprintf('The message may not be greater than %d characters.', $maxLength),

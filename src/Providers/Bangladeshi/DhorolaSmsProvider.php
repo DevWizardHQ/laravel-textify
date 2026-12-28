@@ -7,6 +7,8 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
 use GuzzleHttp\Exception\GuzzleException;
 
 class DhorolaSmsProvider extends BaseProvider
@@ -27,9 +29,8 @@ class DhorolaSmsProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'https://api.dhorolasms.net',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
         ];
     }
 
@@ -47,6 +48,27 @@ class DhorolaSmsProvider extends BaseProvider
     protected function getRequiredConfigKeys(): array
     {
         return ['api_key', 'sender_id'];
+    }
+
+    protected function errorReasons(): array
+    {
+        return [
+            '101' => FailureReason::InvalidMessageContent,
+            '102' => FailureReason::SenderRejected,
+            '103' => FailureReason::AuthenticationFailed,
+            '104' => FailureReason::AuthenticationFailed,
+            '105' => FailureReason::InvalidPhoneNumber,
+            '106' => FailureReason::AuthenticationFailed,
+            '107' => FailureReason::AuthenticationFailed,
+            '108' => FailureReason::AuthenticationFailed,
+            '109' => FailureReason::AuthenticationFailed,
+            '1000' => FailureReason::InsufficientBalance,
+            '2000' => FailureReason::ProviderError,
+            '2300' => FailureReason::ProviderError,
+            '3000' => FailureReason::ProviderError,
+            '3300' => FailureReason::ServerError,
+            '4000' => FailureReason::ProviderError,
+        ];
     }
 
     /**
@@ -70,9 +92,9 @@ class DhorolaSmsProvider extends BaseProvider
                 ],
             ]);
 
-            return json_decode($response->getBody()->getContents(), true) ?: [];
+            return $this->decodeReply($response->getBody()->getContents());
         } catch (GuzzleException $e) {
-            throw new \Exception('Dhorola SMS API request failed: '.$e->getMessage(), 0, $e);
+            throw new \Exception('Dhorola SMS API request failed: '.SafeLog::redact($e->getMessage()), 0, $e);
         }
     }
 
@@ -85,17 +107,19 @@ class DhorolaSmsProvider extends BaseProvider
         if (isset($response['response']) && is_array($response['response'])) {
             $firstResponse = $response['response'][0] ?? null;
 
-            if ($firstResponse && isset($firstResponse['status']) && $firstResponse['status'] === 0) {
+            $status = $this->replyString($firstResponse['status'] ?? null);
+
+            if ($status === '0') {
                 return TextifyResponse::success(
-                    messageId: (string) ($firstResponse['id'] ?? uniqid('dhorola_')),
+                    messageId: $this->replyString($firstResponse['id'] ?? null) ?? uniqid('dhorola_'),
                     status: 'sent',
                     rawResponse: $response
                 );
             }
 
             // Handle error response with status codes
-            if ($firstResponse && isset($firstResponse['status'])) {
-                $errorCode = (string) $firstResponse['status'];
+            if ($status !== null) {
+                $errorCode = $status;
                 $errorMessage = $this->getErrorMessage($errorCode);
 
                 return TextifyResponse::failed(
@@ -154,24 +178,19 @@ class DhorolaSmsProvider extends BaseProvider
      */
     public function getBalance(): float
     {
-        try {
-            $response = $this->client->get('/getbalancev3', [
-                'query' => [
-                    'apikey' => $this->config['api_key'],
-                ],
-            ]);
+        $data = json_decode($this->balanceReply(fn () => $this->client->get('/getbalancev3', [
+            'query' => [
+                'apikey' => $this->config['api_key'],
+            ],
+        ])), true);
 
-            $data = json_decode($response->getBody()->getContents(), true);
+        $balance = $this->replyString($data['response'] ?? null);
 
-            // Response format: {"response": "xxxx.xx"}
-            if (isset($data['response']) && is_string($data['response'])) {
-                return (float) $data['response'];
-            }
-
-            return 0.0;
-        } catch (\Exception $e) {
-            return 0.0;
+        if (! is_numeric($balance)) {
+            throw $this->balanceError($balance);
         }
+
+        return (float) $balance;
     }
 
     /**

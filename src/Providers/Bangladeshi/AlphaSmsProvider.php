@@ -7,6 +7,7 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
 use GuzzleHttp\Exception\GuzzleException;
 
 class AlphaSmsProvider extends BaseProvider
@@ -18,9 +19,8 @@ class AlphaSmsProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
+            ...parent::getClientConfig(),
             'base_uri' => $this->config['base_uri'] ?? 'https://api.sms.net.bd',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
         ];
     }
 
@@ -32,6 +32,26 @@ class AlphaSmsProvider extends BaseProvider
     protected function validateConfig(): void
     {
         $this->ensureConfigKeys();
+    }
+
+    protected function errorReasons(): array
+    {
+        return [
+            '400' => FailureReason::ProviderError,
+            '403' => FailureReason::AuthenticationFailed,
+            '404' => FailureReason::ProviderError,
+            '405' => FailureReason::AuthenticationFailed,
+            '409' => FailureReason::ServerError,
+            '410' => FailureReason::AuthenticationFailed,
+            '411' => FailureReason::AuthenticationFailed,
+            '412' => FailureReason::ProviderError,
+            '413' => FailureReason::SenderRejected,
+            '414' => FailureReason::InvalidMessageContent,
+            '415' => FailureReason::InvalidMessageContent,
+            '416' => FailureReason::InvalidPhoneNumber,
+            '417' => FailureReason::InsufficientBalance,
+            '420' => FailureReason::InvalidMessageContent,
+        ];
     }
 
     protected function sendRequest(TextifyMessage $message): array
@@ -54,15 +74,16 @@ class AlphaSmsProvider extends BaseProvider
             ],
         ]);
 
-        return json_decode($response->getBody()->getContents(), true);
+        return $this->decodeReply($response->getBody()->getContents());
     }
 
     protected function parseResponse(array $response): TextifyResponse
     {
-        // Check if the request was successful (error = 0 means success in Alpha SMS)
-        if (isset($response['error']) && (int) $response['error'] === 0) {
+        $error = $this->replyString($response['error'] ?? null);
+
+        if ($error === '0') {
             return TextifyResponse::success(
-                messageId: (string) ($response['data']['request_id'] ?? uniqid('alphasms_')),
+                messageId: $this->replyString($response['data']['request_id'] ?? null) ?? uniqid('alphasms_'),
                 status: 'sent',
                 cost: null, // Alpha SMS doesn't return cost in send response
                 rawResponse: [
@@ -73,8 +94,8 @@ class AlphaSmsProvider extends BaseProvider
         }
 
         return TextifyResponse::failed(
-            errorCode: (string) ($response['error'] ?? 'unknown'),
-            errorMessage: $response['msg'] ?? 'Unknown error occurred',
+            errorCode: $error ?? 'unknown',
+            errorMessage: $this->replyString($response['msg'] ?? null) ?? 'Unknown error occurred',
             rawResponse: [
                 'provider' => $this->name,
                 'response' => $response,
@@ -99,15 +120,9 @@ class AlphaSmsProvider extends BaseProvider
             $body = json_decode($response->getBody()->getContents(), true);
 
             if ($response->getStatusCode() === 200 && isset($body['error']) && (int) $body['error'] === 0) {
-                // Return overall request status
-                if (isset($body['data']['request_status'])) {
-                    return strtolower($body['data']['request_status']);
-                }
+                $status = $body['data']['request_status'] ?? $body['data']['recipients'][0]['status'] ?? null;
 
-                // If recipients data exists, return first recipient status
-                if (isset($body['data']['recipients'][0]['status'])) {
-                    return strtolower($body['data']['recipients'][0]['status']);
-                }
+                return strtolower($this->replyString($status) ?? 'unknown');
             }
 
             return 'unknown';
@@ -118,29 +133,25 @@ class AlphaSmsProvider extends BaseProvider
 
     public function getBalance(): float
     {
-        try {
-            $response = $this->client->get('/user/balance/', [
-                'query' => [
-                    'api_key' => $this->config['api_key'],
-                ],
-            ]);
+        $body = json_decode($this->balanceReply(fn () => $this->client->get('/user/balance/', [
+            'query' => [
+                'api_key' => $this->config['api_key'],
+            ],
+        ])), true);
 
-            $body = json_decode($response->getBody()->getContents(), true);
+        $balance = $body['data']['balance'] ?? null;
 
-            if ($response->getStatusCode() === 200 && isset($body['error']) && (int) $body['error'] === 0) {
-                return (float) ($body['data']['balance'] ?? 0.0);
-            }
-
-            return 0.0;
-        } catch (GuzzleException $e) {
-            return 0.0;
+        if ($this->replyString($body['error'] ?? null) !== '0' || ! is_numeric($balance)) {
+            throw $this->balanceError($this->replyString($body['msg'] ?? null));
         }
+
+        return (float) $balance;
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool
     {
         // Bangladesh mobile number validation - Alpha SMS accepts both formats
-        $phoneNumber = preg_replace('/[^\d]/', '', $phoneNumber);
+        $phoneNumber = $this->formatPhoneNumber($phoneNumber);
 
         // Check for 01XXXXXXXXX format (11 digits)
         if (preg_match('/^01[3-9]\d{8}$/', $phoneNumber)) {
@@ -169,8 +180,7 @@ class AlphaSmsProvider extends BaseProvider
             return $phoneNumber; // Keep local format
         }
 
-        // Assume it's a local number (11 digits starting with 1)
-        if (strlen($phoneNumber) === 11 && str_starts_with($phoneNumber, '1')) {
+        if (strlen($phoneNumber) === 10 && str_starts_with($phoneNumber, '1')) {
             return '0'.$phoneNumber;
         }
 

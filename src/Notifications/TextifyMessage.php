@@ -14,8 +14,8 @@ class TextifyMessage
 {
     public function __construct(
         public readonly string $message,
-        public readonly ?string $from = null,
-        public readonly ?string $driver = null,
+        public readonly string|array|null $from = null,
+        public readonly string|array|null $driver = null,
         public readonly array $metadata = []
     ) {}
 
@@ -23,14 +23,14 @@ class TextifyMessage
      * Create a new Textify message instance
      *
      * @param  string  $message  The SMS message content
-     * @param  string|null  $from  The sender ID (optional)
-     * @param  string|null  $driver  The SMS provider to use (optional)
+     * @param  string|array<string, string>|null  $from  Sender ID, or a map of provider => sender ID (optional)
+     * @param  string|list<string>|null  $driver  SMS provider or providers to use (optional)
      * @param  array  $metadata  Additional metadata (optional)
      */
     public static function create(
         string $message,
-        ?string $from = null,
-        ?string $driver = null,
+        string|array|null $from = null,
+        string|array|null $driver = null,
         array $metadata = []
     ): self {
         return new self($message, $from, $driver, $metadata);
@@ -47,7 +47,7 @@ class TextifyMessage
     /**
      * Set the sender ID
      */
-    public function from(string $from): self
+    public function from(string|array $from): self
     {
         return new self($this->message, $from, $this->driver, $this->metadata);
     }
@@ -55,7 +55,7 @@ class TextifyMessage
     /**
      * Set the SMS provider/driver
      */
-    public function driver(string $driver): self
+    public function driver(string|array $driver): self
     {
         return new self($this->message, $this->from, $driver, $this->metadata);
     }
@@ -79,7 +79,7 @@ class TextifyMessage
     /**
      * Get the sender ID
      */
-    public function getFrom(): ?string
+    public function getFrom(): string|array|null
     {
         return $this->from;
     }
@@ -87,7 +87,7 @@ class TextifyMessage
     /**
      * Get the driver/provider
      */
-    public function getDriver(): ?string
+    public function getDriver(): string|array|null
     {
         return $this->driver;
     }

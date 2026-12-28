@@ -52,6 +52,24 @@ class TextifyActivity extends Model
         'updated_at' => 'datetime',
     ];
 
+    public static function inSavepoint(\Closure $write): void
+    {
+        $connection = (new self)->getConnection();
+        $connection->transactionLevel() > 0 ? $connection->transaction($write) : $write();
+    }
+
+    public static function mergeStatus(string $messageId, string $status, array $metadata): void
+    {
+        foreach (static::query()->where('message_id', $messageId)->get() as $activity) {
+            $stored = $activity->getAttribute('metadata');
+
+            $activity->fill([
+                'status' => $status,
+                'metadata' => array_replace(is_array($stored) ? $stored : [], $metadata),
+            ])->save();
+        }
+    }
+
     // Scopes for easy querying
     public function scopeSuccessful(Builder $query): Builder
     {
@@ -108,6 +126,6 @@ class TextifyActivity extends Model
     {
         $cost = $this->getAttribute('cost');
 
-        return $cost ? '$'.number_format($cost, 4) : 'N/A';
+        return $cost ? '$'.number_format((float) $cost, 4) : 'N/A';
     }
 }

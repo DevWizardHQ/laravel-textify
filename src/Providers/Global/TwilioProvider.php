@@ -8,6 +8,12 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
+use GuzzleHttp\HandlerStack;
+use Psr\Http\Message\RequestInterface;
+use Twilio\Exceptions\RestException;
+use Twilio\Http\GuzzleClient;
 use Twilio\Rest\Client;
 
 class TwilioProvider extends BaseProvider
@@ -49,11 +55,46 @@ class TwilioProvider extends BaseProvider
         try {
             $this->twilioClient = new Client(
                 $this->config['account_sid'],
-                $this->config['auth_token']
+                $this->config['auth_token'],
+                httpClient: new GuzzleClient($this->buildHttpClient())
             );
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to initialize Twilio client: '.$e->getMessage());
+            throw new TextifyException('Failed to initialize Twilio client: '.SafeLog::redact($e->getMessage()));
         }
+    }
+
+    private function buildHttpClient(): \GuzzleHttp\Client
+    {
+        $timeout = $this->timeoutSetting('timeout', 30);
+        $stack = HandlerStack::create();
+
+        // Twilio passes 'timeout' => null per request, which overrides a client default.
+        $stack->push(fn (callable $handler) => fn (RequestInterface $request, array $options) => $handler(
+            $request,
+            array_merge($options, ['timeout' => ($options['timeout'] ?? null) ?: $timeout])
+        ));
+
+        return new \GuzzleHttp\Client([
+            'handler' => $stack,
+            'connect_timeout' => $this->timeoutSetting('connect_timeout', 10),
+        ]);
+    }
+
+    protected function failureReasonFor(\Throwable $exception): FailureReason
+    {
+        for ($current = $exception; $current !== null; $current = $current->getPrevious()) {
+            if ($current instanceof RestException) {
+                return match (true) {
+                    in_array($current->getStatusCode(), [401, 403], true) => FailureReason::AuthenticationFailed,
+                    $current->getStatusCode() === 429 => FailureReason::RateLimitExceeded,
+                    $current->getStatusCode() === 504 => FailureReason::Timeout,
+                    $current->getStatusCode() >= 500 => FailureReason::ServerError,
+                    default => FailureReason::ProviderError,
+                };
+            }
+        }
+
+        return parent::failureReasonFor($exception);
     }
 
     protected function sendRequest(TextifyMessage $message): array
@@ -85,7 +126,7 @@ class TwilioProvider extends BaseProvider
                 'direction' => $messageInstance->direction,
             ];
         } catch (\Exception $e) {
-            throw new TextifyException('Twilio SMS sending failed: '.$e->getMessage());
+            throw new TextifyException('Twilio SMS sending failed: '.SafeLog::redact($e->getMessage()), previous: $e);
         }
     }
 
@@ -95,13 +136,14 @@ class TwilioProvider extends BaseProvider
         if (isset($response['sid'])) {
             $status = match ($response['status']) {
                 'accepted', 'queued', 'sending' => 'queued',
-                'sent', 'delivered' => 'delivered',
+                'sent' => 'sent',
+                'delivered' => 'delivered',
                 'failed', 'undelivered' => 'failed',
                 default => 'unknown'
             };
 
             // Check if there's an error
-            if (! empty($response['error_code']) || ! empty($response['error_message'])) {
+            if ($status === 'failed' || ! empty($response['error_code']) || ! empty($response['error_message'])) {
                 return TextifyResponse::failed(
                     errorCode: (string) ($response['error_code'] ?? 'TWILIO_ERROR'),
                     errorMessage: $response['error_message'] ?? 'Unknown Twilio error',
@@ -145,7 +187,7 @@ class TwilioProvider extends BaseProvider
 
             return $message->status;
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to get delivery status: '.$e->getMessage());
+            throw new TextifyException('Failed to get delivery status: '.SafeLog::redact($e->getMessage()));
         }
     }
 
@@ -156,14 +198,14 @@ class TwilioProvider extends BaseProvider
 
             return (float) $balance->balance;
         } catch (\Exception $e) {
-            throw new TextifyException('Failed to retrieve Twilio account balance: '.$e->getMessage());
+            throw new TextifyException('Failed to retrieve Twilio account balance: '.SafeLog::redact($e->getMessage()));
         }
     }
 
     public function validatePhoneNumber(string $phoneNumber): bool
     {
         // Global providers expect international format with + prefix
-        return preg_match('/^\+[1-9]\d{6,14}$/', $phoneNumber) === 1;
+        return preg_match('/^\+[1-9]\d{6,14}$/', preg_replace('/[\s\-().]+/', '', $phoneNumber)) === 1;
     }
 
     public function formatPhoneNumber(string $phoneNumber): string

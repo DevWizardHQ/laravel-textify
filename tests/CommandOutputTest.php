@@ -137,11 +137,11 @@ describe('textify:table', function () {
 
     afterEach(fn () => File::deleteDirectory(database_path()));
 
-    it('publishes the migration and asks before adding a second one', function () {
+    it('publishes the migration and does not add a second one', function () {
         $this->artisan('textify:table')->expectsOutputToContain('TEXTIFY_ACTIVITY_TRACKING_ENABLED=true')->assertSuccessful();
-        $this->artisan('textify:table')->expectsConfirmation('Do you want to create a new migration anyway?', 'no')->assertSuccessful();
+        $this->artisan('textify:table')->expectsOutputToContain('Migration already exists')->assertSuccessful();
 
-        expect(File::glob(database_path('migrations/*_create_textify_activities_table.php')))->toHaveCount(1);
+        expect(File::glob(database_path('migrations/*_create_textify_table.php')))->toHaveCount(1);
     });
 
     it('does not add a second migration when it cannot ask', function () {
@@ -150,6 +150,6 @@ describe('textify:table', function () {
 
         Artisan::call('textify:table', ['--no-interaction' => true], new BufferedOutput);
 
-        expect(File::glob(database_path('migrations/*_create_textify_activities_table.php')))->toHaveCount(1);
+        expect(File::glob(database_path('migrations/*_create_textify*_table.php')))->toHaveCount(1);
     });
 });

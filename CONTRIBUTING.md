@@ -1,6 +1,6 @@
 # Contributing to Laravel Textify
 
-Thank you for considering contributing to Laravel Textify! We welcome contributions from the community.
+Thank you for contributing to Laravel Textify.
 
 ## Code of Conduct
 
@@ -43,12 +43,10 @@ Enhancement suggestions are tracked as GitHub issues. When creating an enhanceme
 
 ### Pull Request Guidelines
 
--   Fill in the required template
 -   Do not include issue numbers in the PR title
 -   Include screenshots and animated GIFs in your pull request whenever possible
 -   Follow the PHP coding standards (Laravel Pint will format your code)
 -   Include thoughtfully-worded, well-structured tests
--   Document new code based on the Documentation Styleguide
 -   End all files with a newline
 
 ### Development Setup
@@ -75,36 +73,53 @@ composer format
 
 When adding a new SMS provider:
 
-1. Create a new provider class extending `BaseProvider`
-2. Implement the required methods (`send`, `getName`, etc.)
-3. Add configuration options to the config file
-4. Add tests for the new provider
-5. Update documentation
+1. Create a class that extends `BaseProvider`
+2. Implement `getName()`, `validateConfig()`, `getRequiredConfigKeys()`, `sendRequest()` and `parseResponse()`
+3. Add the provider to `config/textify.php` and to the service provider
+4. Add tests for it
+5. Document its keys and limits in the README
 
-Example provider structure:
+Example structure:
 
 ```php
 <?php
 
 namespace DevWizard\Textify\Providers\YourCategory;
 
-use DevWizard\Textify\Providers\BaseProvider;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Providers\BaseProvider;
 
 class YourProvider extends BaseProvider
 {
-    public function send(TextifyMessage $message): TextifyResponse
-    {
-        // Implementation
-    }
-
     public function getName(): string
     {
         return 'your-provider';
     }
+
+    protected function validateConfig(): void
+    {
+        $this->ensureConfigKeys();
+    }
+
+    protected function getRequiredConfigKeys(): array
+    {
+        return ['api_key'];
+    }
+
+    protected function sendRequest(TextifyMessage $message): array
+    {
+        return $this->decodeReply($this->client->post('/send')->getBody()->getContents());
+    }
+
+    protected function parseResponse(array $response): TextifyResponse
+    {
+        return TextifyResponse::success();
+    }
 }
 ```
+
+To use a provider in your own app, without changing the package, see [Custom providers](https://github.com/DevWizardHQ/laravel-textify/blob/main/README.md#custom-providers).
 
 ### Testing
 
@@ -117,7 +132,7 @@ class YourProvider extends BaseProvider
 ### Documentation
 
 -   Update the README.md if you add new features
--   Add DocBlocks to all public methods
+-   Add types to your code; comment only what the code cannot show
 -   Follow Laravel documentation standards
 -   Update the CHANGELOG.md
 
@@ -135,7 +150,7 @@ Use clear and meaningful commit messages. Follow the convention:
 
 -   `feat: add new SMS provider`
 -   `fix: resolve queue processing issue`
--   `docs: update README with new examples`
+-   `docs: update the README examples`
 -   `test: add tests for fallback system`
 -   `refactor: improve provider loading`
 

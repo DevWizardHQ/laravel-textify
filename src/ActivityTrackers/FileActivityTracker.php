@@ -7,6 +7,7 @@ namespace DevWizard\Textify\ActivityTrackers;
 use DevWizard\Textify\Contracts\ActivityTrackerInterface;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
+use DevWizard\Textify\Support\SafeLog;
 
 class FileActivityTracker implements ActivityTrackerInterface
 {
@@ -96,13 +97,12 @@ class FileActivityTracker implements ActivityTrackerInterface
     private function writeActivity(array $data): void
     {
         try {
-            $logEntry = json_encode($data).PHP_EOL;
+            $logEntry = json_encode($data, JSON_INVALID_UTF8_SUBSTITUTE).PHP_EOL;
             file_put_contents($this->logFile, $logEntry, FILE_APPEND | LOCK_EX);
-        } catch (\Exception $e) {
-            // Silently fail - don't break SMS sending if activity tracking fails
-            logger()->error('Failed to write SMS activity to file', [
+        } catch (\Throwable $e) {
+            SafeLog::write('error', 'Failed to write SMS activity to file', [
                 'file' => $this->logFile,
-                'error' => $e->getMessage(),
+                'error' => SafeLog::cause($e),
             ]);
         }
     }

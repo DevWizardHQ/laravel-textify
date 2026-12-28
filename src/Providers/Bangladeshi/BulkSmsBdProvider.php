@@ -7,10 +7,35 @@ namespace DevWizard\Textify\Providers\Bangladeshi;
 use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Providers\BaseProvider;
+use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Support\SafeLog;
 
 class BulkSmsBdProvider extends BaseProvider
 {
+    use ReadsRejectionText;
+
     protected array $supportedCountries = ['BD'];
+
+    private const ERROR_MESSAGES = [
+        '1002' => 'Sender id not correct/sender id is disabled',
+        '1003' => 'Please Required all fields/Contact Your System Administrator',
+        '1005' => 'Internal Error',
+        '1006' => 'Balance Validity Not Available',
+        '1007' => 'Balance Insufficient',
+        '1011' => 'User Id not found',
+        '1012' => 'Masking SMS must be sent in Bengali',
+        '1013' => 'No gateway for this sender id',
+        '1014' => 'Sender type name not found for this sender id',
+        '1015' => 'No valid gateway for this sender id',
+        '1016' => 'No active price for this sender id',
+        '1017' => 'No price for this sender id',
+        '1018' => 'Account is disabled',
+        '1019' => 'Price of this account is disabled',
+        '1020' => 'Parent account not found',
+        '1021' => 'No active price on the parent account',
+        '1031' => 'Account is not verified',
+        '1032' => 'IP address is not whitelisted',
+    ];
 
     /**
      * {@inheritdoc}
@@ -26,9 +51,8 @@ class BulkSmsBdProvider extends BaseProvider
     protected function getClientConfig(): array
     {
         return [
-            'base_uri' => $this->config['base_uri'] ?? 'http://bulksmsbd.net',
-            'timeout' => $this->config['timeout'] ?? 30,
-            'verify' => $this->config['verify_ssl'] ?? false,
+            ...parent::getClientConfig(),
+            'base_uri' => $this->config['base_uri'] ?? 'https://bulksmsbd.net',
         ];
     }
 
@@ -48,6 +72,30 @@ class BulkSmsBdProvider extends BaseProvider
         return ['api_key', 'sender_id'];
     }
 
+    protected function errorReasons(): array
+    {
+        return [
+            '1002' => FailureReason::SenderRejected,
+            '1005' => FailureReason::ServerError,
+            '1006' => FailureReason::InsufficientBalance,
+            '1007' => FailureReason::InsufficientBalance,
+            '1011' => FailureReason::AuthenticationFailed,
+            '1003' => FailureReason::ProviderError,
+            '1012' => FailureReason::SenderRejected,
+            '1013' => FailureReason::SenderRejected,
+            '1014' => FailureReason::SenderRejected,
+            '1015' => FailureReason::SenderRejected,
+            '1016' => FailureReason::SenderRejected,
+            '1017' => FailureReason::SenderRejected,
+            '1018' => FailureReason::AuthenticationFailed,
+            '1019' => FailureReason::AuthenticationFailed,
+            '1020' => FailureReason::AuthenticationFailed,
+            '1021' => FailureReason::AuthenticationFailed,
+            '1031' => FailureReason::AuthenticationFailed,
+            '1032' => FailureReason::AuthenticationFailed,
+        ];
+    }
+
     /**
      * {@inheritdoc}
      */
@@ -62,9 +110,9 @@ class BulkSmsBdProvider extends BaseProvider
                 'message' => $message->getMessage(),
             ];
 
-            // Use GET method as documentation shows it supports both GET and POST
-            $response = $this->client->get('/api/smsapi', [
-                'query' => $params,
+            $response = $this->client->post('/api/smsapi', [
+                'form_params' => $params,
+                'allow_redirects' => ['strict' => true],
                 'headers' => [
                     'Accept' => 'text/plain,application/json',
                 ],
@@ -72,16 +120,19 @@ class BulkSmsBdProvider extends BaseProvider
 
             $responseBody = $response->getBody()->getContents();
 
-            // Try to decode as JSON first, fallback to plain text
             $decodedResponse = json_decode($responseBody, true);
-            if (json_last_error() === JSON_ERROR_NONE) {
+            if (is_array($decodedResponse)) {
                 return $decodedResponse;
             }
 
-            // If not JSON, treat as plain text response
-            return ['response' => trim($responseBody)];
+            $text = trim($responseBody);
+            if ($text === '' || str_starts_with($text, '<')) {
+                throw new \UnexpectedValueException('Provider reply is not readable');
+            }
+
+            return ['response' => $text];
         } catch (\Exception $e) {
-            throw new \Exception('BulkSMSBD API request failed: '.$e->getMessage(), 0, $e);
+            throw new \Exception('BulkSMSBD API request failed: '.SafeLog::redact($e->getMessage()), 0, $e);
         }
     }
 
@@ -90,13 +141,22 @@ class BulkSmsBdProvider extends BaseProvider
      */
     protected function parseResponse(array $response): TextifyResponse
     {
-        // Parse BulkSMSBD response format
-        // Check if it's a plain text response
-        if (isset($response['response'])) {
-            $responseText = $response['response'];
+        $responseText = $this->replyString($response['response'] ?? null);
 
-            // BulkSMSBD returns success code 202 for successful SMS
-            if (str_contains($responseText, '202') || str_contains(strtolower($responseText), 'success')) {
+        if ($responseText !== null) {
+            preg_match('/^\D*(\d+)/', $responseText, $anyNumber);
+            preg_match('/^(?:(?:error|code)[\s:]*)*(1\d{3})\b/i', $responseText, $leading);
+
+            $negative = preg_match('/\b(not(?! reply)|no(?!\W*\d)|unsuccessful(ly)?|unable|unauthori[sz]ed|undelivered|fail[a-z]*|errors?|invalid|reject[a-z]*|denied)\b/i', $responseText) === 1;
+            $doubtful = preg_match('/\b(cannot|never|without success|false|none)\b/i', $responseText) === 1;
+            $claimsSent = preg_match('/(?<!not )(?<!no )(?<!not be )(?<!not been )\b(success(ful(ly)?)?|submitted|sent|accepted|queued|delivered)\b/i', $responseText) === 1;
+            $errorCode = $claimsSent ? null : ($leading[1] ?? null);
+
+            $accepted = preg_match('/^202\b/', $responseText) === 1
+                || (! $negative && ! $doubtful && (($anyNumber[1] ?? '') === '202'
+                    || (! isset($leading[1]) && preg_match('/\bsuccess(ful|fully)?\b/i', $responseText) === 1)));
+
+            if ($accepted) {
                 return TextifyResponse::success(
                     messageId: uniqid('bulksmsbd_'),
                     status: 'sent',
@@ -104,46 +164,69 @@ class BulkSmsBdProvider extends BaseProvider
                 );
             }
 
-            // Check for specific error codes from documentation
-            $errorCode = null;
-            $errorMessage = $responseText;
-
-            // Extract error code if present
-            if (preg_match('/(\d{4})/', $responseText, $matches)) {
-                $errorCode = $matches[1];
-                // Map error codes to messages based on documentation
-                $errorMessages = [
-                    '1002' => 'Sender id not correct/sender id is disabled',
-                    '1003' => 'Please Required all fields/Contact Your System Administrator',
-                    '1005' => 'Internal Error',
-                    '1006' => 'Balance Validity Not Available',
-                    '1007' => 'Balance Insufficient',
-                    '1011' => 'User Id not found',
-                ];
-                $errorMessage = $errorMessages[$errorCode] ?? $responseText;
-            }
-
             return TextifyResponse::failed(
-                errorMessage: $errorMessage,
+                errorMessage: self::ERROR_MESSAGES[$errorCode ?? ''] ?? $responseText,
                 errorCode: $errorCode ?? 'UNKNOWN_ERROR',
-                rawResponse: $response
+                rawResponse: $response,
+                failureReason: $negative || $responseText === $errorCode || ($errorCode === '1005' && $this->saysStatusUnknown($responseText))
+                    ? $this->rejectionReason($errorCode, $responseText)?->value
+                    : null
             );
         }
 
-        // Fallback for JSON response format
-        if (isset($response['status_code']) && $response['status_code'] == 202) {
+        $statusCode = $this->replyString($response['response_code'] ?? null)
+            ?? $this->replyString($response['status_code'] ?? null);
+
+        if ($statusCode === '202') {
             return TextifyResponse::success(
-                messageId: $response['message_id'] ?? uniqid('bulksmsbd_'),
+                messageId: $this->replyString($response['message_id'] ?? null) ?? uniqid('bulksmsbd_'),
                 status: 'sent',
                 rawResponse: $response
             );
         }
 
+        $message = $this->errorText($response['error_message'] ?? null)
+            ?? $this->replyString($response['error'] ?? null)
+            ?? $this->replyString($response['message'] ?? null)
+            ?? self::ERROR_MESSAGES[$statusCode ?? '']
+            ?? 'Unknown error occurred';
+        $code = $statusCode ?? $this->replyString($response['code'] ?? null) ?? 'UNKNOWN_ERROR';
+
         return TextifyResponse::failed(
-            errorMessage: $response['error'] ?? $response['message'] ?? 'Unknown error occurred',
-            errorCode: (string) ($response['status_code'] ?? $response['code'] ?? 'UNKNOWN_ERROR'),
-            rawResponse: $response
+            errorMessage: $message,
+            errorCode: $code,
+            rawResponse: $response,
+            failureReason: $code === '1005' && $this->saysStatusUnknown($message)
+                ? FailureReason::Unconfirmed->value
+                : $this->rejectionReason(
+                    $this->replyString($response['response_code'] ?? null),
+                    $this->errorText($response['error_message'] ?? null) ?? ''
+                )?->value
         );
+    }
+
+    private function rejectionReason(?string $code, string $text): ?FailureReason
+    {
+        if (preg_match('/^1\d{3}$/', $code ?? '') !== 1) {
+            return null;
+        }
+
+        $listed = $this->errorReasons()[$code] ?? null;
+
+        return match (true) {
+            $code === '1005' && $this->saysStatusUnknown($text) => FailureReason::Unconfirmed,
+            $listed === FailureReason::ServerError => $this->serverFailure(null, $text) ?? $listed,
+            $listed !== null => $listed,
+            $this->saysStatusUnknown($text) => null,
+            default => $this->serverFailure(null, $text) ?? FailureReason::ProviderError,
+        };
+    }
+
+    private function errorText(mixed $value): ?string
+    {
+        $text = implode(' ', array_filter((array) $value, 'is_string'));
+
+        return $text === '' ? null : $text;
     }
 
     /**
@@ -161,29 +244,21 @@ class BulkSmsBdProvider extends BaseProvider
      */
     public function getBalance(): float
     {
-        try {
-            $response = $this->client->get('/api/getBalanceApi', [
-                'query' => [
-                    'api_key' => $this->config['api_key'],
-                ],
-            ]);
+        $body = trim($this->balanceReply(fn () => $this->client->post('/api/getBalanceApi', [
+            'form_params' => [
+                'api_key' => $this->config['api_key'],
+            ],
+            'allow_redirects' => ['strict' => true],
+        ])));
 
-            $responseBody = $response->getBody()->getContents();
-            // Try to decode as JSON first
-            $data = json_decode($responseBody, true);
-            if (json_last_error() === JSON_ERROR_NONE && isset($data['balance'])) {
-                return (float) $data['balance'];
-            }
+        $data = json_decode($body, true);
+        $balance = is_array($data) ? ($data['balance'] ?? null) : $body;
 
-            // If plain text response, try to extract balance number
-            if (preg_match('/(\d+(?:\.\d+)?)/', $responseBody, $matches)) {
-                return (float) $matches[1];
-            }
-
-            return 0.0;
-        } catch (\Exception $e) {
-            return 0.0;
+        if (! is_numeric($balance) || (! is_array($data) && preg_match('/^10[0-3]\d$/', $body) === 1)) {
+            throw $this->balanceError($this->errorText($data['error_message'] ?? null) ?? self::ERROR_MESSAGES[$body] ?? null);
         }
+
+        return (float) $balance;
     }
 
     /**

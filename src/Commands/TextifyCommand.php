@@ -7,6 +7,7 @@ namespace DevWizard\Textify\Commands;
 use DevWizard\Textify\Commands\Concerns\WritesToTerminalOrLog;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Facades\Textify;
+use DevWizard\Textify\Support\SafeLog;
 use Illuminate\Console\Command;
 
 use function Laravel\Prompts\select;
@@ -43,17 +44,17 @@ class TextifyCommand extends Command
 
         try {
             $response = $this->withSpinner('Sending SMS...', fn (): TextifyResponse => $driver
-                ? Textify::via($driver)->send($to, $this->option('message'))
+                ? Textify::via($driver)->fallback([])->send($to, $this->option('message'))
                 : Textify::send($to, $this->option('message')));
-        } catch (\Exception $exception) {
-            $this->failure('An error occurred: '.$exception->getMessage());
+        } catch (\Throwable $exception) {
+            $this->failure('An error occurred: '.SafeLog::redact($exception->getMessage()));
 
             return self::FAILURE;
         }
 
-        $this->showResult($response, (string) $to, (string) ($driver ?: config('textify.default')));
+        $this->showResult($response, (string) $to);
 
-        return self::SUCCESS;
+        return $response->isSuccessful() ? self::SUCCESS : self::FAILURE;
     }
 
     private function askForNumber(): ?string
@@ -67,7 +68,7 @@ class TextifyCommand extends Command
     {
         $question = 'Which provider should send it?';
         $drivers = array_keys(config('textify.providers'));
-        $default = in_array(config('textify.default'), $drivers, true) ? config('textify.default') : null;
+        $default = collect(app('textify.manager')->routingConfig()->active)->first(fn (string $name): bool => in_array($name, $drivers, true));
 
         return (string) ($this->canPrompt() ? select($question, $drivers, default: $default, scroll: 10) : $this->choice($question, $drivers, $default));
     }
@@ -80,12 +81,12 @@ class TextifyCommand extends Command
         return $this->inTerminal() ? spin($send, $message) : $send();
     }
 
-    private function showResult(TextifyResponse $response, string $to, string $driver): void
+    private function showResult(TextifyResponse $response, string $to): void
     {
         $response->isSuccessful() ? $this->success('SMS sent successfully.') : $this->failure('SMS sending failed.');
 
         $this->rows(['Detail', 'Value'], collect([
-            'Provider' => $driver,
+            'Provider' => $response->getProvider(),
             'To' => $to,
             'Message ID' => $response->getMessageId(),
             'Status' => $response->getStatus(),

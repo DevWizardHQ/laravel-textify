@@ -113,6 +113,10 @@ class PruneActivitiesCommand extends Command
 
     private function integerUpTo(int $max, mixed $value): ?int
     {
+        if (is_bool($value)) {
+            return null;
+        }
+
         $integer = filter_var($value, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => $max]]);
 
         return $integer === false ? null : $integer;

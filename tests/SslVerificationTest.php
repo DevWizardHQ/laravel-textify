@@ -3,10 +3,12 @@
 declare(strict_types=1);
 
 use DevWizard\Textify\Providers\Bangladeshi\AlphaSmsProvider;
+use DevWizard\Textify\Providers\Bangladeshi\BulkSmsBdProvider;
 use DevWizard\Textify\Providers\Bangladeshi\DhorolaSmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\EsmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\MimSmsProvider;
 use DevWizard\Textify\Providers\Bangladeshi\ReveSmsProvider;
+use DevWizard\Textify\Providers\Bangladeshi\SasBulkSmsProvider;
 
 /**
  * Helper function to get client config using reflection
@@ -20,48 +22,37 @@ function getClientConfig($provider): array
     return $method->invoke($provider);
 }
 
-it('uses each provider’s default SSL verification setting', function () {
+it('verifies TLS by default', function (string $class) {
+    $provider = new $class(['apikey' => 'k', 'secretkey' => 's', 'client_id' => 'c', 'api_key' => 'k', 'username' => 'u', 'api_token' => 't', 'sender_id' => 'S']);
 
-    // Test ReveSmsProvider
-    $reveProvider = new ReveSmsProvider([
-        'apikey' => 'test_key',
-        'secretkey' => 'test_secret',
-        'client_id' => 'test_client',
-    ]);
-    $reveConfig = getClientConfig($reveProvider);
-    expect($reveConfig['verify'])->toBeTrue();
+    expect(getClientConfig($provider)['verify'])->toBeTrue();
+})->with([
+    ReveSmsProvider::class,
+    AlphaSmsProvider::class,
+    DhorolaSmsProvider::class,
+    EsmsProvider::class,
+    MimSmsProvider::class,
+    BulkSmsBdProvider::class,
+    SasBulkSmsProvider::class,
+]);
 
-    // Test AlphaSmsProvider
-    $alphaProvider = new AlphaSmsProvider([
-        'api_key' => 'test_key',
-    ]);
-    $alphaConfig = getClientConfig($alphaProvider);
-    expect($alphaConfig['verify'])->toBeFalse();
+it('verifies TLS by default in the published config', function () {
+    $providers = (require __DIR__.'/../config/textify.php')['providers'];
 
-    // Test DhorolaSmsProvider
-    $dhorolaProvider = new DhorolaSmsProvider([
-        'api_key' => 'test_key',
-        'sender_id' => 'test_sender',
-    ]);
-    $dhorolaConfig = getClientConfig($dhorolaProvider);
-    expect($dhorolaConfig['verify'])->toBeFalse();
-
-    // Test EsmsProvider
-    $esmsProvider = new EsmsProvider([
-        'api_token' => 'test_token',
-        'sender_id' => 'test_sender',
-    ]);
-    $esmsConfig = getClientConfig($esmsProvider);
-    expect($esmsConfig['verify'])->toBeFalse();
-
-    // Test MimSmsProvider
-    $mimProvider = new MimSmsProvider([
-        'username' => 'test@example.com',
-        'apikey' => 'test_key',
-    ]);
-    $mimConfig = getClientConfig($mimProvider);
-    expect($mimConfig['verify'])->toBeFalse();
+    expect(array_filter(array_column($providers, 'verify_ssl'), fn (mixed $value) => $value !== true))->toBeEmpty();
 });
+
+it('uses https by default', function (string $class, string $name, string $uri) {
+    $provider = new $class(['api_key' => 'k', 'apikey' => 'k', 'secretkey' => 's', 'client_id' => 'c', 'sender_id' => 'S']);
+    $config = require __DIR__.'/../config/textify.php';
+
+    expect(getClientConfig($provider)['base_uri'])->toBe($uri)
+        ->and($config['providers'][$name]['base_uri'])->toBe($uri);
+})->with([
+    [BulkSmsBdProvider::class, 'bulksmsbd', 'https://bulksmsbd.net'],
+    [SasBulkSmsProvider::class, 'sasbulksms', 'https://sms.sasbulksms.com:3050'],
+    [ReveSmsProvider::class, 'revesms', 'https://smpp.revesms.com:7790'],
+]);
 
 it('honors an explicit REVE SSL verification setting', function (bool $verify) {
     $reveProvider = new ReveSmsProvider([
@@ -98,3 +89,31 @@ it('ensures ReveSmsProvider balance client also respects SSL verification settin
     // Verify that the provider is properly configured
     expect($provider)->toBeInstanceOf(ReveSmsProvider::class);
 });
+
+it('reads verify_ssl from env', function (string $class, mixed $value, bool|string $expected) {
+    $provider = new $class(['apikey' => 'k', 'secretkey' => 's', 'client_id' => 'c', 'api_key' => 'k', 'verify_ssl' => $value]);
+
+    expect(getClientConfig($provider)['verify'])->toBe($expected);
+})->with([
+    ReveSmsProvider::class,
+    SasBulkSmsProvider::class,
+    AlphaSmsProvider::class,
+])->with([
+    'true' => ['TRUE', true],
+    'false' => ['False', false],
+    'one' => ['1', true],
+    'zero' => ['0', false],
+    'yes' => ['yes', true],
+    'no' => ['no', false],
+    'on' => ['On', true],
+    'off' => ['off', false],
+    'integer one' => [1, true],
+    'integer zero' => [0, false],
+    'CA bundle' => ['/etc/ssl/ca.pem', '/etc/ssl/ca.pem'],
+]);
+
+it('takes a blank verify_ssl as not set', function (mixed $value) {
+    $provider = new ReveSmsProvider(['apikey' => 'k', 'secretkey' => 's', 'client_id' => 'c', 'verify_ssl' => $value]);
+
+    expect(getClientConfig($provider)['verify'])->toBeTrue();
+})->with(['', '  ', null]);

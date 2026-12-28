@@ -14,6 +14,14 @@ parameters:
 			count: 1
 			path: src/Providers/Global/NexmoProvider.php
 		-
+			message: "#Class Vonage\\\\SMS\\\\Message\\\\SMS not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Call to function method_exists\\(\\) with 'Vonage\\\\\\\\SMS\\\\\\\\Message\\\\\\\\SMS' and 'isGsm7' will always evaluate to false#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
 			message: "#Call to method setClientRef\\(\\) on an unknown class Vonage\\\\SMS\\\\Message\\\\SMS#"
 			count: 1
 			path: src/Providers/Global/NexmoProvider.php
@@ -25,3 +33,56 @@ parameters:
 			message: "#Call to method account\\(\\) on an unknown class Vonage\\\\Client#"
 			count: 1
 			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Class Vonage\\\\Client\\\\Exception\\\\ThrottleException not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Class Vonage\\\\Client\\\\Exception\\\\Server not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Class Vonage\\\\Client\\\\Exception\\\\Request not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Call to method getCode\\(\\) on an unknown class Vonage\\\\Client\\\\Exception\\\\Request\\.#"
+			count: 2
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Class Vonage\\\\Client\\\\Exception\\\\RequestException not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Instantiated class Vonage\\\\Client\\\\Exception\\\\RequestException not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Call to method setEntity\\(\\) on an unknown class Vonage\\\\Client\\\\Exception\\\\RequestException#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Throwing object of an unknown class Vonage\\\\Client\\\\Exception\\\\RequestException#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Class Vonage\\\\Client\\\\Exception\\\\ServerException not found#"
+			count: 1
+			path: src/Providers/Global/NexmoProvider.php
+		-
+			message: "#Call to method getCode\\(\\) on an unknown class Vonage\\\\Client\\\\Exception\\\\RequestException\\.#"
+			count: 2
+			path: src/Providers/Global/NexmoProvider.php
+		# Twilio is an optional dependency
+		-
+			message: "#Instantiated class Twilio\\\\Http\\\\GuzzleClient not found#"
+			count: 1
+			path: src/Providers/Global/TwilioProvider.php
+		-
+			message: "#Class Twilio\\\\Exceptions\\\\RestException not found#"
+			count: 1
+			path: src/Providers/Global/TwilioProvider.php
+		-
+			message: "#Call to method getStatusCode\\(\\) on an unknown class Twilio\\\\Exceptions\\\\RestException#"
+			count: 4
+			path: src/Providers/Global/TwilioProvider.php

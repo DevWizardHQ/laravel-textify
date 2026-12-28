@@ -9,14 +9,15 @@ use DevWizard\Textify\Contracts\TextifyProviderInterface;
 use Illuminate\Support\Facades\Facade;
 
 /**
- * @method static mixed send(string|array|null $to = null, ?string $message = null, ?string $from = null)
+ * @method static mixed send(string|array|null $to = null, ?string $message = null, string|array|null $from = null)
+ * @method static \DevWizard\Textify\DTOs\TextifyResponse sendWithFallback(string $to, string $message, string|array|null $from = null)
  * @method static TextifyManagerInterface to(string|array $contacts)
  * @method static TextifyManagerInterface message(string $message)
- * @method static TextifyManagerInterface from(string $from)
- * @method static TextifyManagerInterface via(string $driver)
- * @method static TextifyManagerInterface driver(string $driver)
+ * @method static TextifyManagerInterface from(string|array $from)
+ * @method static TextifyManagerInterface via(string|array $driver)
+ * @method static TextifyManagerInterface driver(string|array $driver)
  * @method static mixed queue(?string $queueName = null)
- * @method static TextifyManagerInterface fallback(string $driver)
+ * @method static TextifyManagerInterface fallback(string|array $driver)
  * @method static array getProviders()
  * @method static bool hasProvider(string $name)
  * @method static TextifyProviderInterface getProvider(string $name)
