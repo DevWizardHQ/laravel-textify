@@ -47,7 +47,7 @@ class TextifyServiceProvider extends PackageServiceProvider
         $this->app->singleton('textify.manager', function ($app) {
             $config = $app['config']->get('textify', []);
 
-            return new TextifyManager($config);
+            return new TextifyManager($config, liveConfig: true);
         });
 
         $this->app->singleton('textify', function ($app) {

@@ -10,8 +10,12 @@ use DevWizard\Textify\DTOs\TextifyMessage;
 use DevWizard\Textify\DTOs\TextifyResponse;
 use DevWizard\Textify\Exceptions\TextifyException;
 use DevWizard\Textify\Jobs\SendTextifyJob;
+use DevWizard\Textify\Routing\CircuitBreaker;
+use DevWizard\Textify\Routing\FailureReason;
+use DevWizard\Textify\Routing\ProviderRouter;
+use DevWizard\Textify\Routing\RoutingConfig;
+use DevWizard\Textify\Routing\SenderResolver;
 use DevWizard\Textify\Support\SafeLog;
-use Illuminate\Support\Facades\Log;
 
 /**
  * TextifyManager - Core SMS management class
@@ -37,15 +41,11 @@ class TextifyManager implements TextifyManagerInterface
      */
     protected array $providers = [];
 
-    /**
-     * Default SMS provider name
-     */
-    protected ?string $defaultProvider = null;
+    /** @var ?list<string> */
+    protected ?array $viaProviders = null;
 
-    /**
-     * Fallback SMS provider name
-     */
-    protected ?string $fallbackProvider = null;
+    /** @var ?list<string> */
+    protected ?array $fallbackProviders = null;
 
     /**
      * Configuration array
@@ -65,17 +65,38 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * Prepared sender ID for fluent interface
      */
-    protected ?string $preparedFrom = null;
+    protected string|array|null $preparedFrom = null;
 
     /**
      * Create a new TextifyManager instance
      *
      * @param  array  $config  Configuration array containing provider settings
      */
-    public function __construct(array $config = [])
+    public function __construct(array $config = [], protected bool $liveConfig = false)
     {
         $this->config = $config;
-        $this->defaultProvider = $config['default'] ?? null;
+    }
+
+    public function routingConfig(): RoutingConfig
+    {
+        return RoutingConfig::fromArray($this->config(), array_keys($this->providers));
+    }
+
+    public function router(): ProviderRouter
+    {
+        $config = $this->routingConfig();
+
+        return new ProviderRouter(
+            $config,
+            new CircuitBreaker($config->cacheStore, $config->breakerEnabled, $config->breakerThreshold, $config->breakerCooldown),
+            new SenderResolver($config->senders),
+            fn (string $name) => $this->getDriver($name),
+        );
+    }
+
+    protected function config(): array
+    {
+        return $this->liveConfig ? (array) config('textify', []) : $this->config;
     }
 
     /**
@@ -98,12 +119,11 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * {@inheritdoc}
      */
-    public function send(string|array|null $to = null, ?string $message = null, ?string $from = null): mixed
+    public function send(string|array|null $to = null, ?string $message = null, string|array|null $from = null): mixed
     {
-        // Use provided parameters or fall back to prepared data
         $contacts = $to ?? $this->preparedContacts;
         $messageText = $message ?? $this->preparedMessage;
-        $sender = $from ?? $this->preparedFrom;
+        $sender = $this->sender($from) ?? $this->preparedFrom;
 
         if ($contacts === null) {
             throw new TextifyException('No contacts specified. Use to() method or provide contacts in send().');
@@ -113,7 +133,6 @@ class TextifyManager implements TextifyManagerInterface
             throw new TextifyException('No message specified. Use message() method or provide message in send().');
         }
 
-        // Reset prepared data after use
         $this->reset();
 
         return $this->processSend($contacts, $messageText, $sender);
@@ -144,10 +163,10 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * {@inheritdoc}
      */
-    public function from(string $from): self
+    public function from(string|array $from): self
     {
         $clone = clone $this;
-        $clone->preparedFrom = $from;
+        $clone->preparedFrom = $this->sender($from);
 
         return $clone;
     }
@@ -164,32 +183,38 @@ class TextifyManager implements TextifyManagerInterface
         return $this;
     }
 
+    protected function sender(string|array|null $from): string|array|null
+    {
+        if (is_array($from)) {
+            return $from ?: null;
+        }
+
+        return trim($from ?? '') === '' ? null : $from;
+    }
+
     /**
      * Process different types of send operations
      */
-    protected function processSend(string|array $contacts, ?string $message, ?string $from): mixed
+    protected function processSend(string|array $contacts, ?string $message, string|array|null $from): mixed
     {
-        // Case 1: Single SMS - send('01712345678', 'message')
         if (is_string($contacts)) {
-            $textifyMessage = TextifyMessage::create($contacts, $message, $from);
-
-            return $this->getDriver()->send($textifyMessage);
+            return $this->sendOne($contacts, $message, $from);
         }
 
-        // Case 2: Array input
-        // Case 2a: Structured array with 'to' and 'message' keys
-        // send([['to' => '01712345678', 'message' => 'msg1'], ['to' => '01812345678', 'message' => 'msg2']])
         if ($this->isStructuredArray($contacts)) {
-            return $this->sendStructuredArray($contacts);
+            return $this->sendStructuredArray($contacts, $from);
         }
 
-        // Case 2b: Simple array of phone numbers with same message
-        // send(['01712345678', '01812345678'], 'message')
         if ($message !== null) {
             return $this->sendToMultiple($contacts, $message, $from);
         }
 
         throw new TextifyException('Invalid array format. Provide structured array with to/message or simple array with message parameter.');
+    }
+
+    protected function sendOne(string $to, string $message, string|array|null $from, array $metadata = []): TextifyResponse
+    {
+        return $this->router()->send($to, $message, $from, $this->viaProviders, $this->fallbackProviders, $metadata);
     }
 
     /**
@@ -209,17 +234,16 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * Send structured array of messages
      */
-    protected function sendStructuredArray(array $messages): array
+    protected function sendStructuredArray(array $messages, string|array|null $from = null): array
     {
         $responses = [];
         foreach ($messages as $messageData) {
-            $textifyMessage = TextifyMessage::create(
+            $responses[] = $this->sendOne(
                 $messageData['to'],
                 $messageData['message'],
-                $messageData['from'] ?? $this->preparedFrom,
+                $this->sender($messageData['from'] ?? null) ?? $from,
                 $messageData['metadata'] ?? []
             );
-            $responses[] = $this->getDriver()->send($textifyMessage);
         }
 
         return $responses;
@@ -228,12 +252,11 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * Send same message to multiple phone numbers
      */
-    protected function sendToMultiple(array $phoneNumbers, string $message, ?string $from): array
+    protected function sendToMultiple(array $phoneNumbers, string $message, string|array|null $from): array
     {
         $responses = [];
         foreach ($phoneNumbers as $phoneNumber) {
-            $textifyMessage = TextifyMessage::create($phoneNumber, $message, $from);
-            $responses[] = $this->getDriver()->send($textifyMessage);
+            $responses[] = $this->sendOne($phoneNumber, $message, $from);
         }
 
         return $responses;
@@ -242,10 +265,19 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * {@inheritdoc}
      */
-    public function via(string $driver): self
+    public function via(string|array $driver): self
     {
+        $names = RoutingConfig::names($driver);
+        $known = array_values(array_filter($names, $this->hasProvider(...)));
+
+        if ($known === []) {
+            throw TextifyException::providerNotFound(implode(', ', $names));
+        }
+
+        $this->warnUnknown('via', array_diff($names, $known));
+
         $clone = clone $this;
-        $clone->defaultProvider = $driver;
+        $clone->viaProviders = $known;
 
         return $clone;
     }
@@ -253,9 +285,16 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * Alias for via() method for Laravel Manager pattern compatibility
      */
-    public function driver(string $driver): self
+    public function driver(string|array $driver): self
     {
         return $this->via($driver);
+    }
+
+    protected function warnUnknown(string $method, array $names): void
+    {
+        if ($names !== []) {
+            SafeLog::write('warning', "Textify {$method}() ignores unknown providers", ['providers' => array_values($names)]);
+        }
     }
 
     /**
@@ -271,57 +310,63 @@ class TextifyManager implements TextifyManagerInterface
             throw new TextifyException('No message prepared for queue. Use message() method first.');
         }
 
-        // Handle single contact (string)
         if (is_string($this->preparedContacts)) {
-            $textifyMessage = TextifyMessage::create(
+            return $this->dispatchQueuedMessage(
                 $this->preparedContacts,
                 $this->preparedMessage,
-                $this->preparedFrom
+                $this->preparedFrom,
+                [],
+                $queueName,
+                0
             );
-
-            return $this->dispatchQueuedMessage($textifyMessage, $queueName, 0);
         }
 
-        // Handle array of contacts - create multiple jobs
         $jobs = [];
 
-        // Case 1: Structured array with 'to' and 'message' keys
         if ($this->isStructuredArray($this->preparedContacts)) {
             foreach ($this->preparedContacts as $messageData) {
-                $textifyMessage = TextifyMessage::create(
+                $jobs[] = $this->dispatchQueuedMessage(
                     $messageData['to'],
                     $messageData['message'],
-                    $messageData['from'] ?? $this->preparedFrom,
-                    $messageData['metadata'] ?? []
+                    $this->sender($messageData['from'] ?? null) ?? $this->preparedFrom,
+                    $messageData['metadata'] ?? [],
+                    $queueName,
+                    count($jobs)
                 );
-
-                $jobs[] = $this->dispatchQueuedMessage($textifyMessage, $queueName, count($jobs));
             }
         } else {
-            // Case 2: Simple array of phone numbers with same message
             foreach ($this->preparedContacts as $phoneNumber) {
-                $textifyMessage = TextifyMessage::create(
+                $jobs[] = $this->dispatchQueuedMessage(
                     $phoneNumber,
                     $this->preparedMessage,
-                    $this->preparedFrom
+                    $this->preparedFrom,
+                    [],
+                    $queueName,
+                    count($jobs)
                 );
-
-                $jobs[] = $this->dispatchQueuedMessage($textifyMessage, $queueName, count($jobs));
             }
         }
 
         return $jobs;
     }
 
-    protected function dispatchQueuedMessage(TextifyMessage $message, ?string $queueName, int $position): mixed
+    protected function dispatchQueuedMessage(string $to, string $message, string|array|null $from, array $metadata, ?string $queueName, int $position): mixed
     {
-        $job = new SendTextifyJob($message, $this->defaultProvider ?: 'default');
+        $provider = $this->viaProviders[0] ?? null;
+
+        // The job carries one name, so a per-provider sender pins the job to the provider it names.
+        if (is_array($from)) {
+            $provider ??= $this->routingConfig()->active[0] ?? null;
+            $from = SenderResolver::clean($from[$provider ?? ''] ?? null);
+        }
+
+        $job = new SendTextifyJob(TextifyMessage::create($to, $message, $from, $metadata), $provider ?? 'default');
 
         if ($queueName) {
             $job->onQueue($queueName);
         }
 
-        $cooldown = (int) ($this->config['queue']['cooldown'] ?? 0);
+        $cooldown = (int) ($this->config()['queue']['cooldown'] ?? 0);
 
         if ($cooldown > 0 && $position > 0) {
             $job->delay((int) ($job->delay ?? 0) + $position * $cooldown);
@@ -335,7 +380,7 @@ class TextifyManager implements TextifyManagerInterface
      */
     public function getDriver(?string $name = null): TextifyProviderInterface
     {
-        $name = $name ?: $this->defaultProvider;
+        $name = $name ?: ($this->viaProviders[0] ?? $this->routingConfig()->active[0] ?? null);
 
         if (! $name) {
             throw TextifyException::providerNotFound('No default provider configured');
@@ -360,58 +405,24 @@ class TextifyManager implements TextifyManagerInterface
     /**
      * {@inheritdoc}
      */
-    public function fallback(string $driver): self
+    public function fallback(string|array $driver): self
     {
-        $this->fallbackProvider = $driver;
+        $names = RoutingConfig::names($driver);
+        $known = array_values(array_filter($names, $this->hasProvider(...)));
+        $this->warnUnknown('fallback', array_diff($names, $known));
 
-        return $this;
+        $clone = clone $this;
+
+        if ($names === [] || $known !== []) {
+            $clone->fallbackProviders = $known;
+        }
+
+        return $clone;
     }
 
-    /**
-     * Send SMS with fallback support
-     */
-    public function sendWithFallback(string $to, string $message, ?string $from = null): TextifyResponse
+    public function sendWithFallback(string $to, string $message, string|array|null $from = null): TextifyResponse
     {
-        try {
-            $response = $this->send($to, $message, $from);
-
-            if ($response->isSuccessful()) {
-                return $response;
-            }
-
-            // Try fallback if configured and primary failed
-            if ($this->fallbackProvider && $this->shouldUseFallback($response)) {
-                Log::warning('Primary SMS provider failed, trying fallback', [
-                    'primary_provider' => $this->defaultProvider,
-                    'fallback_provider' => $this->fallbackProvider,
-                    'error' => $response->getErrorMessage(),
-                ]);
-
-                return $this->via($this->fallbackProvider)->send($to, $message, $from);
-            }
-
-            return $response;
-        } catch (\Throwable $e) {
-            // Try fallback on exception
-            if ($this->fallbackProvider) {
-                Log::warning('Primary SMS provider threw exception, trying fallback', [
-                    'primary_provider' => $this->defaultProvider,
-                    'fallback_provider' => $this->fallbackProvider,
-                    'exception' => SafeLog::redact($e->getMessage()),
-                ]);
-
-                try {
-                    return $this->via($this->fallbackProvider)->send($to, $message, $from);
-                } catch (\Throwable $fallbackException) {
-                    Log::error('Both primary and fallback SMS providers failed', [
-                        'primary_error' => SafeLog::redact($e->getMessage()),
-                        'fallback_error' => SafeLog::redact($fallbackException->getMessage()),
-                    ]);
-                }
-            }
-
-            throw $e;
-        }
+        return $this->send($to, $message, $from);
     }
 
     /**
@@ -419,21 +430,10 @@ class TextifyManager implements TextifyManagerInterface
      */
     protected function shouldUseFallback(TextifyResponse $response): bool
     {
-        // Use fallback for certain error codes or conditions
-        $fallbackErrorCodes = [
-            'INSUFFICIENT_BALANCE',
-            'RATE_LIMIT_EXCEEDED',
-            'NETWORK_ERROR',
-            TextifyResponse::ERROR_PROVIDER_ERROR,
-            TextifyResponse::ERROR_CONNECTION_FAILED,
-            TextifyResponse::ERROR_SERVER_ERROR,
-        ];
+        $config = $this->routingConfig();
 
-        if ($this->config['fallback_on_timeout'] ?? false) {
-            $fallbackErrorCodes[] = TextifyResponse::ERROR_TIMEOUT;
-        }
-
-        return in_array($response->getErrorCode(), $fallbackErrorCodes, true);
+        return FailureReason::fromResponse($response)
+            ?->allowsNextProvider($config->fallbackOnTimeout, $config->fallbackOnServerError) ?? false;
     }
 
     /**
@@ -465,7 +465,7 @@ class TextifyManager implements TextifyManagerInterface
      */
     public function getBalance(?string $provider = null): float
     {
-        $driverName = $provider ?? $this->defaultProvider;
+        $driverName = $provider ?? $this->viaProviders[0] ?? $this->routingConfig()->active[0] ?? null;
 
         if (! $driverName) {
             throw new TextifyException('No provider specified and no default provider configured');
